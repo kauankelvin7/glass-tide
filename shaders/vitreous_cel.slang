@@ -12,8 +12,8 @@ struct VitreousCel : IMaterial, IOutline
     [Group("Surface")] [Range(0, 1)] float roughnessVal = 0.34;
     [Group("Surface")] [Range(0, 1)] float metallicVal = 0.16;
     [Group("Surface")] [Range(0, 2)] float emissiveStrength = 0.0;
-    [Color] [Group("Outline")] float3 inkColor = float3(0.03, 0.04, 0.06);
-    [Group("Outline")] [Range(0, 12)] float inkWeight = 2.5;
+    [Color] [Group("Outline")] float3 inkColor = float3(0.04, 0.06, 0.09);
+    [Group("Outline")] [Range(0, 12)] float inkWeight = 1.15;
 
     Surface surface(SurfaceInput i)
     {

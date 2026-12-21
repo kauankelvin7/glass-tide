@@ -1,7 +1,57 @@
 {
 	"name":	"GlassTide",
-	"next_row":	"000000000000000e",
+	"next_row":	"0000000000000019",
 	"assets":	{
+		"220000000000000e":	{
+			"type":	"audio",
+			"path":	"assets/audio/bell_strike.ogg",
+			"checksum":	"fnv1a:819adf0407b3d0e5"
+		},
+		"220000000000000f":	{
+			"type":	"audio",
+			"path":	"assets/audio/relic_pickup.ogg",
+			"checksum":	"fnv1a:08830337ceffc09c"
+		},
+		"2200000000000010":	{
+			"type":	"audio",
+			"path":	"assets/audio/relic_extract.ogg",
+			"checksum":	"fnv1a:9962d916b72c7530"
+		},
+		"2200000000000011":	{
+			"type":	"audio",
+			"path":	"assets/audio/pulse_blast.ogg",
+			"checksum":	"fnv1a:3cb9a2c17d633eea"
+		},
+		"2200000000000012":	{
+			"type":	"audio",
+			"path":	"assets/audio/grapple_fire.ogg",
+			"checksum":	"fnv1a:a9e9fe332a743914"
+		},
+		"2200000000000013":	{
+			"type":	"audio",
+			"path":	"assets/audio/lantern_toggle.ogg",
+			"checksum":	"fnv1a:4a675fd4c9323c1c"
+		},
+		"2200000000000014":	{
+			"type":	"audio",
+			"path":	"assets/audio/beacon_ignite.ogg",
+			"checksum":	"fnv1a:a59dd5fb3fbdcee4"
+		},
+		"2200000000000015":	{
+			"type":	"audio",
+			"path":	"assets/audio/upgrade_buy.ogg",
+			"checksum":	"fnv1a:f01baab8f364f05a"
+		},
+		"2200000000000016":	{
+			"type":	"audio",
+			"path":	"assets/audio/sentinel_hit.ogg",
+			"checksum":	"fnv1a:30cab585b18e4f3e"
+		},
+		"2200000000000017":	{
+			"type":	"audio",
+			"path":	"assets/audio/ocean_ambient.ogg",
+			"checksum":	"fnv1a:6068ae0e8533db4b"
+		},
 		"2400000000000001":	{
 			"type":	"script",
 			"path":	"scripts/autorun/TideController.server.luau",
@@ -61,6 +111,11 @@
 			"type":	"script",
 			"path":	"scripts/systems/Shop.server.luau",
 			"checksum":	"fnv1a:8aaa5d21e3ceb3e5"
+		},
+		"2400000000000018":	{
+			"type":	"script",
+			"path":	"scripts/client/SoundFX.client.luau",
+			"checksum":	"fnv1a:279739fa0566f880"
 		}
 	}
 }

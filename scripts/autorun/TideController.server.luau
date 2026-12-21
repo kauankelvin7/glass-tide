@@ -11,32 +11,32 @@ local SentinelAI = require("../systems/SentinelAI.server")
 local Tools = require("../systems/Tools.server")
 local Shop = require("../systems/Shop.server")
 
--- Configure Vitreous Twilight coastal lighting (calibrated EV100 exposure, zero whiteout)
+-- Configure Moody Overcast Twilight & Dense Coastal Fog (calibrated EV100, zero whiteout)
 World.Sun = {
 	Azimuth = 218,
-	Elevation = 16,
-	Tint = Color.new(1.0, 0.82, 0.62),
-	Intensity = 1.05,
+	Elevation = 8,
+	Tint = Color.new(0.86, 0.74, 0.62),
+	Intensity = 0.48,
 }
 World.Ambient = {
 	Source = "Color",
-	Tint = Color.new(0.20, 0.30, 0.40),
-	Contribution = 0.55,
-	Intensity = 0.72,
+	Tint = Color.new(0.10, 0.17, 0.24),
+	Contribution = 0.40,
+	Intensity = 0.25,
 }
 World.Fog = {
-	Color = Color.new(0.06, 0.11, 0.16),
+	Color = Color.new(0.035, 0.065, 0.095),
 	Mode = "Linear",
-	Start = 75,
-	End = 280,
+	Start = 22,
+	End = 128,
 	Density = 0.0,
 }
 World.Clouds = {
-	Coverage = 0.48,
-	Density = 0.55,
-	Color = Color.new(0.45, 0.52, 0.62),
-	BottomDarkening = 0.55,
-	ShadowStrength = 0.45,
+	Coverage = 0.76,
+	Density = 0.72,
+	Color = Color.new(0.24, 0.30, 0.38),
+	BottomDarkening = 0.68,
+	ShadowStrength = 0.55,
 }
 World.Exposure = {
 	MinEV = 1.5,
@@ -76,6 +76,7 @@ local cycleElapsed = 0
 local lastPhase: TideConfig.TidePhaseId? = nil
 local submergedSeconds: { [Entity]: number } = {}
 local broadcastAccum = 0
+local lastSubmergeWarning: { [Entity]: number } = {}
 
 local function broadcastAlert(text: string, kind: string)
 	Net.SendAll(TideConfig.Net.Alert, {
@@ -148,6 +149,13 @@ local function checkSubmersion(phase: TideConfig.TidePhaseId, waterY: number, dt
 		if pos.Y < waterY then
 			local nextSub = (submergedSeconds[player] or 0) + dt
 			submergedSeconds[player] = nextSub
+			if nextSub <= dt and os.clock() - (lastSubmergeWarning[player] or -math.huge) > 5 then
+				lastSubmergeWarning[player] = os.clock()
+				Net.SendTo(player, TideConfig.Net.Alert, {
+					text = string.format("UNDERWATER — CLIMB WITHIN %ds", TideConfig.SUBMERGE_TIMEOUT_SECONDS),
+					kind = "danger",
+				})
+			end
 			if nextSub >= TideConfig.SUBMERGE_TIMEOUT_SECONDS then
 				submergedSeconds[player] = 0
 				local dropped = LootCarry.ForceDrop(player)
@@ -155,7 +163,7 @@ local function checkSubmersion(phase: TideConfig.TidePhaseId, waterY: number, dt
 				print(string.format("[GlassTide] Submerged: %s returned to dock (dropped=%s)", player.Name, tostring(dropped)))
 				Net.SendTo(player, TideConfig.Net.Alert, {
 					text = if dropped
-						then "SUBMERGED — RELIC LOST"
+						then "SUBMERGED — RELIC DROPPED"
 						else "SUBMERGED — RETURNED TO DOCK",
 					kind = "danger",
 				})
@@ -163,6 +171,22 @@ local function checkSubmersion(phase: TideConfig.TidePhaseId, waterY: number, dt
 		else
 			submergedSeconds[player] = 0
 		end
+	end
+end
+
+local fogStart = TideConfig.PHASE_FOG.EBB.Start
+local fogEnd = TideConfig.PHASE_FOG.EBB.End
+local fogAccum = 0
+
+local function updateFog(phase: TideConfig.TidePhaseId, dt: number)
+	local target = TideConfig.PHASE_FOG[phase]
+	local alpha = math.min(1, dt * 0.5)
+	fogStart += (target.Start - fogStart) * alpha
+	fogEnd += (target.End - fogEnd) * alpha
+	fogAccum += dt
+	if fogAccum >= 0.2 then
+		fogAccum = 0
+		World.Fog = { Start = fogStart, End = fogEnd }
 	end
 end
 
@@ -207,6 +231,7 @@ task.spawn(function()
 		end
 
 		checkSubmersion(phase, surfaceY, dt)
+		updateFog(phase, dt)
 
 		broadcastAccum += dt
 		if broadcastAccum >= 0.1 then

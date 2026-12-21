@@ -20,11 +20,14 @@ type ActiveGrapple = {
 
 local started = false
 local lanternOnByPlayer: { [Entity]: boolean } = {}
-local lanternOrbByPlayer: { [Entity]: Entity } = {}
+local lanternRootByPlayer: { [Entity]: Entity } = {}
+local lanternSpotByPlayer: { [Entity]: Entity } = {}
+local lanternFillByPlayer: { [Entity]: Entity } = {}
 local pulseCooldownByPlayer: { [Entity]: number } = {}
 local grappleCooldownByPlayer: { [Entity]: number } = {}
 local activeGrapples: { [Entity]: ActiveGrapple } = {}
 local lastSentKeyByPlayer: { [Entity]: string } = {}
+local flickeringByPlayer: { [Entity]: boolean } = {}
 
 local function getAvatar(player: Entity): Entity?
 	if not player:IsAlive() then
@@ -61,62 +64,192 @@ local function pushToolState(player: Entity, force: boolean?)
 	})
 end
 
+local function getLanternRanges(lanternLv: number): (number, number)
+	local baseRange = TideConfig.GetLanternStats(lanternLv) -- 20, 26, 32, 38
+	local spotRange = baseRange + 18 -- 38, 44, 50, 56 units forward beam
+	local fillRange = math.clamp(baseRange - 4, 14, 22) -- 16..22 units soft local fill
+	return spotRange, fillRange
+end
+
 function Tools.RefreshLanternStats(player: Entity)
 	local lanternLv = PlayerData.GetUpgradeLevel(player, "Lantern")
-	local lightRange = TideConfig.GetLanternStats(lanternLv)
+	local spotRange, fillRange = getLanternRanges(lanternLv)
 	SentinelAI.SetPlayerLantern(player, lanternOnByPlayer[player] == true, lanternLv)
 
-	local orb = lanternOrbByPlayer[player]
-	if orb and orb:IsAlive() then
-		orb.Light = {
-			LightColor = Color.fromRGB(130, 238, 224),
-			Intensity = TideConfig.TOOLS.LanternIntensity,
-			Range = lightRange,
+	local spot = lanternSpotByPlayer[player]
+	if spot and spot:IsAlive() then
+		spot.Light = {
+			LightColor = Color.new(0.72, 0.96, 0.92),
+			Intensity = TideConfig.TOOLS.LanternSpotIntensity,
+			Range = spotRange,
+		}
+		spot.SpotCone = { InnerAngle = 0.48, OuterAngle = 0.92 }
+	end
+	local fill = lanternFillByPlayer[player]
+	if fill and fill:IsAlive() then
+		fill.Light = {
+			LightColor = Color.new(0.62, 0.95, 0.90),
+			Intensity = TideConfig.TOOLS.LanternFillIntensity,
+			Range = fillRange,
 		}
 	end
+end
+
+local function destroyLantern(player: Entity)
+	local root = lanternRootByPlayer[player]
+	if root and root:IsAlive() then
+		root:Destroy()
+	end
+	local spot = lanternSpotByPlayer[player]
+	if spot and spot:IsAlive() then
+		spot:Destroy()
+	end
+	local fill = lanternFillByPlayer[player]
+	if fill and fill:IsAlive() then
+		fill:Destroy()
+	end
+	lanternRootByPlayer[player] = nil
+	lanternSpotByPlayer[player] = nil
+	lanternFillByPlayer[player] = nil
+end
+
+-- Physically attaches the brass-and-cyan lantern prop directly to player.Avatar's Right Arm
+-- (NEVER floating in world space!) and attaches steady forward SpotLight + PointLight fill to Avatar.
+local function buildHandheldLantern(player: Entity, av: Entity, spotRange: number, fillRange: number)
+	destroyLantern(player)
+
+	local rightArm = av:FindDescendant("Right Arm")
+	local holdParent = if rightArm and rightArm:IsAlive() then rightArm else av
+	local holdLocalPos = if rightArm and rightArm:IsAlive()
+		then Vector3.new(0.0, -1.02, -0.34)
+		else Vector3.new(1.15, 0.15, -0.55)
+
+	-- Compact brass lantern base physically parented to Right Arm (strictly non-collidable, NO Collider)
+	local root = World.Spawn({
+		Name = "HandheldLantern_" .. player.Name,
+		Parent = holdParent,
+		Shape = "Box",
+		Size = Vector3.new(0.42, 0.12, 0.42),
+		LocalPosition = holdLocalPos,
+		LocalRotation = Rotation.Identity,
+		Anchored = true,
+		Trigger = true,
+		ShadowOff = true,
+		Color = Color.new(0.76, 0.56, 0.24),
+		Material = "WeatheredBrass",
+	})
+
+	-- Glowing cyan glass core
+	World.Spawn({
+		Name = "LanternCore",
+		Parent = root,
+		Shape = "Box",
+		Size = Vector3.new(0.32, 0.46, 0.32),
+		LocalPosition = Vector3.new(0, -0.28, 0),
+		Anchored = true,
+		Trigger = true,
+		ShadowOff = true,
+		Color = Color.new(0.36, 0.98, 0.94),
+		Material = "QuartzCoreSolid",
+	})
+
+	-- Brass bottom rim under glass core
+	World.Spawn({
+		Name = "LanternBottomCap",
+		Parent = root,
+		Shape = "Box",
+		Size = Vector3.new(0.46, 0.10, 0.46),
+		LocalPosition = Vector3.new(0, -0.56, 0),
+		Anchored = true,
+		Trigger = true,
+		ShadowOff = true,
+		Color = Color.new(0.76, 0.56, 0.24),
+		Material = "WeatheredBrass",
+	})
+
+	-- Brass handle bar gripping into the hand
+	World.Spawn({
+		Name = "LanternHandle",
+		Parent = root,
+		Shape = "Box",
+		Size = Vector3.new(0.08, 0.22, 0.34),
+		LocalPosition = Vector3.new(0, 0.14, 0),
+		Anchored = true,
+		Trigger = true,
+		ShadowOff = true,
+		Color = Color.new(0.76, 0.56, 0.24),
+		Material = "WeatheredBrass",
+	})
+
+	-- Steady forward directional SpotLight parented to Avatar (carves cleanly through misty ruins)
+	local spot = World.Spawn({
+		Name = "LanternSpotLight_" .. player.Name,
+		Parent = av,
+		LocalPosition = Vector3.new(0.95, 0.30, -0.75),
+		LocalRotation = Rotation.fromEuler(Vector3.new(-6, 0, 0)),
+		Light = {
+			LightColor = Color.new(0.72, 0.96, 0.92),
+			Intensity = TideConfig.TOOLS.LanternSpotIntensity,
+			Range = spotRange,
+		},
+		SpotCone = {
+			InnerAngle = 0.48,
+			OuterAngle = 0.92,
+		},
+		LightShadowOff = true,
+	})
+
+	-- Soft warm-cyan PointLight fill illuminating immediate footing
+	local fill = World.Spawn({
+		Name = "LanternFillLight_" .. player.Name,
+		Parent = av,
+		LocalPosition = Vector3.new(0.85, 0.25, -0.50),
+		Light = {
+			LightColor = Color.new(0.62, 0.95, 0.90),
+			Intensity = TideConfig.TOOLS.LanternFillIntensity,
+			Range = fillRange,
+		},
+		LightShadowOff = true,
+	})
+
+	lanternRootByPlayer[player] = root
+	lanternSpotByPlayer[player] = spot
+	lanternFillByPlayer[player] = fill
+
+	print(string.format(
+		"[GlassTide] Handheld Lantern attached to %s (%s)",
+		player.Name,
+		holdParent.Name
+	))
 end
 
 local function setLantern(player: Entity, enabled: boolean)
 	lanternOnByPlayer[player] = enabled
 	local lanternLv = PlayerData.GetUpgradeLevel(player, "Lantern")
-	local lightRange = TideConfig.GetLanternStats(lanternLv)
+	local spotRange, fillRange = getLanternRanges(lanternLv)
 	SentinelAI.SetPlayerLantern(player, enabled, lanternLv)
 
-	local existing = lanternOrbByPlayer[player]
 	if enabled then
 		local av = getAvatar(player)
-		if av and av.Position then
-			if not existing or not existing:IsAlive() then
-				local p = av.Position
-				local orb = World.Spawn({
-					Name = "ResonanceLantern_" .. player.Name,
-					Shape = "Sphere",
-					Size = Vector3.new(0.55, 0.55, 0.55),
-					Position = Vector3.new(p.X, p.Y + 2.4, p.Z),
-					Anchored = true,
-					Trigger = true,
-					ShadowOff = true,
-					Color = Color.fromRGB(115, 242, 232),
-					Material = "QuartzCoreSolid",
-					Light = {
-						LightColor = Color.fromRGB(130, 238, 224),
-						Intensity = TideConfig.TOOLS.LanternIntensity,
-						Range = lightRange,
-					},
-				})
-				lanternOrbByPlayer[player] = orb
+		if av then
+			if not lanternRootByPlayer[player] or not lanternRootByPlayer[player]:IsAlive() then
+				buildHandheldLantern(player, av, spotRange, fillRange)
 			else
 				Tools.RefreshLanternStats(player)
 			end
 		end
 	else
-		if existing and existing:IsAlive() then
-			existing:Destroy()
-		end
-		lanternOrbByPlayer[player] = nil
+		destroyLantern(player)
 	end
 
-	print(string.format("[GlassTide] Tool [F] Lantern %s for %s (range=%du, Lv%d)", if enabled then "ON" else "OFF", player.Name, lightRange, lanternLv))
+	print(string.format(
+		"[GlassTide] Tool [F] Lantern %s for %s (spot=%du, fill=%du, Lv%d)",
+		if enabled then "ON" else "OFF",
+		player.Name,
+		spotRange,
+		fillRange,
+		lanternLv
+	))
 	pushToolState(player, true)
 end
 
@@ -270,6 +403,40 @@ local function fireGrapple(player: Entity, data: { hitX: number, hitY: number, h
 	pushToolState(player, true)
 end
 
+-- Diegetic warning: the beam stutters as the Sentinel approaches.
+-- Kept below 3 flashes per second (photosensitivity).
+local function updateLanternFlicker(player: Entity, clock: number)
+	local spot = lanternSpotByPlayer[player]
+	local av = getAvatar(player)
+	if not spot or not spot:IsAlive() or not av or not av.Position then
+		flickeringByPlayer[player] = nil
+		return
+	end
+
+	local radius = TideConfig.LANTERN_WARNING_RADIUS
+	local sentinelPos = SentinelAI.GetPosition()
+	local dist = if sentinelPos then distance3(av.Position, sentinelPos) else math.huge
+
+	if dist >= radius or SentinelAI.IsStunned() then
+		if flickeringByPlayer[player] then
+			flickeringByPlayer[player] = nil
+			Tools.RefreshLanternStats(player)
+		end
+		return
+	end
+
+	flickeringByPlayer[player] = true
+	local closeness = 1 - dist / radius
+	local wave = 0.5 + 0.5 * math.sin(clock * 11) * math.sin(clock * 7)
+	local factor = 1 - math.min(0.5, 0.2 + closeness * 0.5) * wave
+	local spotRange = getLanternRanges(PlayerData.GetUpgradeLevel(player, "Lantern"))
+	spot.Light = {
+		LightColor = Color.new(0.72, 0.96, 0.92),
+		Intensity = TideConfig.TOOLS.LanternSpotIntensity * factor,
+		Range = spotRange,
+	}
+end
+
 function Tools.IsLanternOn(player: Entity): boolean
 	return lanternOnByPlayer[player] == true
 end
@@ -290,14 +457,22 @@ function Tools.Init()
 		end
 	end)
 
-	print("[GlassTide] Tools initialized ([F] Lantern, [R] Resonance Pulse, [G] Brass Grapple — upgrade scaling enabled)")
+	Component.User.Removed:Connect(function(player: Entity)
+		destroyLantern(player)
+		lanternOnByPlayer[player] = nil
+		flickeringByPlayer[player] = nil
+	end)
+
+	print("[GlassTide] Tools initialized ([F] Handheld Lantern, [R] Resonance Pulse, [G] Brass Grapple — upgrade scaling enabled)")
 
 	task.spawn(function()
+		local clock = 0
 		while true do
 			local dt = task.wait(0.033)
 			if dt <= 0 then
 				continue
 			end
+			clock += dt
 
 			for _, player in Players.All() do
 				if not player:IsAlive() then
@@ -313,19 +488,21 @@ function Tools.Init()
 					grappleCooldownByPlayer[player] = math.max(0, gCd - dt)
 				end
 
-				local orb = lanternOrbByPlayer[player]
-				if lanternOnByPlayer[player] and orb and orb:IsAlive() then
-					local av = getAvatar(player)
-					if av and av.Position then
-						local p = av.Position
-						local right = av:ToGlobalDirection(Vector3.new(1, 0, 0))
-						local fwd = av:ToGlobalDirection(Vector3.new(0, 0, -1))
-						orb.Position = Vector3.new(
-							p.X + right.X * 1.1 + fwd.X * 0.6,
-							p.Y + 2.35,
-							p.Z + right.Z * 1.1 + fwd.Z * 0.6
-						)
+				-- Keep handheld lantern cleanly attached (no floating world-space updates needed)
+				if lanternOnByPlayer[player] then
+					local root = lanternRootByPlayer[player]
+					if not root or not root:IsAlive() then
+						local av = getAvatar(player)
+						if av then
+							local lv = PlayerData.GetUpgradeLevel(player, "Lantern")
+							local sR, fR = getLanternRanges(lv)
+							buildHandheldLantern(player, av, sR, fR)
+						end
 					end
+				end
+
+				if lanternOnByPlayer[player] then
+					updateLanternFlicker(player, clock)
 				end
 
 				pushToolState(player, false)

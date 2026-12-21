@@ -100,10 +100,15 @@ function Beacons.TryIgniteNearest(player: Entity): boolean
 		bestDist
 	))
 
-	Net.SendAll(TideConfig.Net.Alert, {
-		text = string.format("+%d GLASS SHARDS — BEACON LIT", TideConfig.BEACON_REWARD_SHARDS),
-		kind = "extract",
-	})
+	-- Only the igniter earns shards; teammates get a notice without a reward.
+	for _, other in Players.All() do
+		Net.SendTo(other, TideConfig.Net.Alert, {
+			text = if other == player
+				then string.format("+%d GLASS SHARDS — BEACON LIT", TideConfig.BEACON_REWARD_SHARDS)
+				else string.format("BEACON LIT BY %s", player.Name),
+			kind = "extract",
+		})
+	end
 	return true
 end
 

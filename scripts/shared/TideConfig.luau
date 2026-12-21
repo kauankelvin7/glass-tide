@@ -87,9 +87,13 @@ TideConfig.QUARTZ_CORE = {
 }
 
 -- Core Tools base configuration (upgraded live via PlayerData)
+-- Intensities are calibrated for Luduvo's EV100 auto-exposure (MinEV = 1.5, MaxEV = 14.0).
 TideConfig.TOOLS = {
-	LanternRange = 20,
-	LanternIntensity = 2.0,
+	LanternRange = 38,
+	LanternFillRange = 18,
+	LanternSpotIntensity = 95.0,
+	LanternFillIntensity = 26.0,
+	LanternIntensity = 26.0,
 	PulseCooldown = 8.0,
 	PulseRadius = 16.0,
 	PulseDuration = 0.6,
@@ -175,6 +179,17 @@ function TideConfig.GetLanternStats(lanternLevel: number): (number, number)
 	local idx = clampLv(lanternLevel)
 	return LANTERN_RANGES[idx], LANTERN_AGGRO_BONUSES[idx]
 end
+
+-- Lantern flickers when the Sentinel is this close (wider than detection = early warning)
+TideConfig.LANTERN_WARNING_RADIUS = 32.0
+
+-- Fog closes in as the tide returns (Linear fog distances per phase)
+TideConfig.PHASE_FOG = {
+	EBB = { Start = 24, End = 140 },
+	LOW_FLOOR = { Start = 22, End = 128 },
+	RISING_TIDE = { Start = 18, End = 100 },
+	GLASS_SURGE = { Start = 12, End = 78 },
+}
 
 -- Coral Sentinel configuration
 TideConfig.SENTINEL = {

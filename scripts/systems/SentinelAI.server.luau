@@ -163,6 +163,23 @@ local function findChaseTarget(sentinelPos: Vector3): Entity?
 	return bestPlayer
 end
 
+local SPOTTED_ALERT_COOLDOWN = 8.0
+local lastSpottedAlert: { [Entity]: number } = {}
+
+local function warnSpotted(player: Entity)
+	local now = os.clock()
+	if now - (lastSpottedAlert[player] or -math.huge) < SPOTTED_ALERT_COOLDOWN then
+		return
+	end
+	lastSpottedAlert[player] = now
+	Net.SendTo(player, TideConfig.Net.Alert, {
+		text = if lanternByPlayer[player]
+			then "THE SENTINEL SEES YOUR LIGHT"
+			else "THE SENTINEL HAS FOUND YOU",
+		kind = "danger",
+	})
+end
+
 local function performStrike(player: Entity, sentinelPos: Vector3)
 	local av = getPlayerAvatar(player)
 	if not av or not av.Position then
@@ -272,6 +289,7 @@ function SentinelAI.Init()
 				if found then
 					targetPlayer = found
 					setState("CHASE")
+					warnSpotted(found)
 				end
 			end
 

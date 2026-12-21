@@ -36,9 +36,6 @@ local function getCharacterEntity(player: Entity): Entity?
 	if avatar and avatar:IsAlive() and avatar.Position ~= nil then
 		return avatar
 	end
-	if player.Character ~= nil and player.Position ~= nil then
-		return player
-	end
 	return nil
 end
 
@@ -151,9 +148,13 @@ local function registerRelics()
 		end
 	end
 
-	-- Also guarantee zero solid hitboxes on decorative glass/aura/beam/crystal props
+	-- Also guarantee zero solid hitboxes on decorative glass/aura/beam/crystal props & OceanDecor
 	local arena = World.FindDescendant("GlassTideArena")
 	if arena then
+		local oceanDecor = arena:FindDescendant("OceanDecor")
+		if oceanDecor then
+			disableSolidCollisionTree(oceanDecor)
+		end
 		for _, desc in arena:Descendants() do
 			local n = desc.Name
 			if string.find(n, "Aura", 1, true)
@@ -457,7 +458,9 @@ function LootCarry.Init()
 				if not char or not char.Position then
 					if rec then
 						rec.carrier = nil
-						rec.entity.Trigger = false
+						if rec.entity:IsAlive() then
+							disableSolidCollisionTree(rec.entity)
+						end
 					end
 					carryingByPlayer[player] = nil
 					baseWalkSpeedByPlayer[player] = nil
