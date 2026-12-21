@@ -20,6 +20,7 @@ local stunRemaining = 0
 local currentPhase: TideConfig.TidePhaseId = "EBB"
 local targetPlayer: Entity? = nil
 local lanternByPlayer: { [Entity]: boolean } = {}
+local lanternLevelByPlayer: { [Entity]: number } = {}
 local strikeCooldownByPlayer: { [Entity]: number } = {}
 
 -- Patrol loop across Mid Courtyard (Y=8 -> hover 12.2) and Deep Vault (Y=2 -> hover 6.2)
@@ -89,8 +90,11 @@ function SentinelAI.SetTidePhase(phase: TideConfig.TidePhaseId)
 	currentPhase = phase
 end
 
-function SentinelAI.SetPlayerLantern(player: Entity, isOn: boolean)
+function SentinelAI.SetPlayerLantern(player: Entity, isOn: boolean, lanternLevel: number?)
 	lanternByPlayer[player] = isOn
+	if lanternLevel ~= nil then
+		lanternLevelByPlayer[player] = lanternLevel
+	end
 end
 
 function SentinelAI.GetPosition(): Vector3?
@@ -142,9 +146,12 @@ local function findChaseTarget(sentinelPos: Vector3): Entity?
 		if av and av.Position and isInSentinelArena(av.Position) then
 			local grace = strikeCooldownByPlayer[player] or 0
 			if grace <= 0 then
-				local detectRadius = if lanternByPlayer[player]
-					then TideConfig.SENTINEL.LanternDetectRadius
-					else TideConfig.SENTINEL.DetectRadius
+				local detectRadius = TideConfig.SENTINEL.DetectRadius
+				if lanternByPlayer[player] then
+					local lv = lanternLevelByPlayer[player] or 0
+					local _, aggroBonus = TideConfig.GetLanternStats(lv)
+					detectRadius = TideConfig.SENTINEL.DetectRadius + aggroBonus
+				end
 				local d = distance3(sentinelPos, av.Position)
 				if d <= detectRadius and d < bestDist then
 					bestDist = d

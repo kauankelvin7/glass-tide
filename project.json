@@ -1,6 +1,6 @@
 {
 	"name":	"GlassTide",
-	"next_row":	"000000000000000b",
+	"next_row":	"000000000000000e",
 	"assets":	{
 		"2400000000000001":	{
 			"type":	"script",
@@ -46,6 +46,21 @@
 			"type":	"script",
 			"path":	"scripts/systems/VitreousMaterials.server.luau",
 			"checksum":	"fnv1a:9e22a794d0b28bbd"
+		},
+		"240000000000000b":	{
+			"type":	"script",
+			"path":	"scripts/systems/Beacons.server.luau",
+			"checksum":	"fnv1a:d182bae3972cddd8"
+		},
+		"240000000000000c":	{
+			"type":	"script",
+			"path":	"scripts/systems/PlayerData.server.luau",
+			"checksum":	"fnv1a:423d052d9524a3e6"
+		},
+		"240000000000000d":	{
+			"type":	"script",
+			"path":	"scripts/systems/Shop.server.luau",
+			"checksum":	"fnv1a:8aaa5d21e3ceb3e5"
 		}
 	}
 }

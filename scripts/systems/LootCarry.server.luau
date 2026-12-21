@@ -1,13 +1,17 @@
 --!strict
--- Glass Tide (v0.3) — Server-authoritative relic pickup, carry penalty, hover/bob animation,
--- drop, delivery & respawn. Uses player.Avatar (live Character entity).
+-- Glass Tide (v0.7) — Server-authoritative 6-relic pickup (3 QuartzCore, 2 BrassAstrolabe,
+-- 1 HorologistHeart), Harness-scaled carry speed, beacon ignition fallback on [E],
+-- hover/bob animation, drop, delivery & respawn.
 
 local TideConfig = require("../shared/TideConfig")
+local PlayerData = require("./PlayerData.server")
+local Beacons = require("./Beacons.server")
 
 local LootCarry = {}
 
 type RelicRecord = {
 	name: string,
+	spec: TideConfig.RelicSpec,
 	entity: Entity,
 	spawnPos: Vector3,
 	spawnRot: Rotation,
@@ -20,12 +24,10 @@ type RelicRecord = {
 local started = false
 local relics: { [string]: RelicRecord } = {}
 local carryingByPlayer: { [Entity]: string } = {}
-local shardsByPlayer: { [Entity]: number } = {}
 local baseWalkSpeedByPlayer: { [Entity]: number } = {}
 local lastLootKeyByPlayer: { [Entity]: string } = {}
 local deliveryPad: Entity? = nil
 
--- Returns the player's live Character entity (Avatar), which holds Position, Rotation, and Locomotion.
 local function getCharacterEntity(player: Entity): Entity?
 	if not player:IsAlive() then
 		return nil
@@ -56,7 +58,7 @@ local function getForwardVector(char: Entity): Vector3
 	return Vector3.new(0, 0, -1)
 end
 
-local function applyCarrySpeed(player: Entity, isCarrying: boolean)
+local function applyCarrySpeed(player: Entity, isCarrying: boolean, spec: TideConfig.RelicSpec?)
 	local char = getCharacterEntity(player)
 	if not char then
 		return
@@ -65,14 +67,24 @@ local function applyCarrySpeed(player: Entity, isCarrying: boolean)
 	if not loco then
 		return
 	end
-	if isCarrying then
+	if isCarrying and spec then
 		if baseWalkSpeedByPlayer[player] == nil then
 			baseWalkSpeedByPlayer[player] = loco.WalkSpeed
 		end
 		local base = baseWalkSpeedByPlayer[player]
-		local carriedSpeed = base * TideConfig.QUARTZ_CORE.SpeedMultiplier
+		local harnessLv = PlayerData.GetUpgradeLevel(player, "Harness")
+		local effMult = TideConfig.GetHarnessSpeed(harnessLv, spec.baseSpeedMult)
+		local carriedSpeed = base * effMult
 		char.Locomotion = { WalkSpeed = carriedSpeed }
-		print(string.format("[GlassTide] Speed penalty applied to %s: %.1f -> %.2f", player.Name, base, carriedSpeed))
+		print(string.format(
+			"[GlassTide] Speed penalty applied to %s (%s, Harness Lv%d): %.1f -> %.2f (%.0f%%)",
+			player.Name,
+			spec.name,
+			harnessLv,
+			base,
+			carriedSpeed,
+			effMult * 100
+		))
 	else
 		local base = baseWalkSpeedByPlayer[player]
 		if base ~= nil then
@@ -83,34 +95,88 @@ local function applyCarrySpeed(player: Entity, isCarrying: boolean)
 	end
 end
 
+-- Recursively removes solid physics collision from an entity and every descendant
+-- so relics, glass shells, rings, and beams can NEVER snag or fling a player.
+local function disableSolidCollisionTree(root: Entity)
+	local function disableOne(ent: Entity)
+		if not ent:IsAlive() then
+			return
+		end
+		if ent.Shape ~= nil then
+			ent.Anchored = true
+			ent.Trigger = true
+			if ent.Collider ~= nil then
+				ent.Collider = { Enabled = false, Trigger = true }
+				ent:Remove(Component.Collider)
+			end
+		end
+	end
+	disableOne(root)
+	for _, desc in root:Descendants() do
+		disableOne(desc)
+	end
+end
+
 local function registerRelics()
-	local found = 0
-	for i, name in TideConfig.RELIC_NAMES do
-		local ent = World.FindDescendant(name)
+	local totalFound = 0
+	local qCount = 0
+	local aCount = 0
+	local hCount = 0
+
+	for i, spec in TideConfig.RELIC_SPECS do
+		local ent = World.FindDescendant(spec.name)
 		if ent and ent.Position then
-			relics[name] = {
-				name = name,
+			disableSolidCollisionTree(ent)
+			relics[spec.name] = {
+				name = spec.name,
+				spec = spec,
 				entity = ent,
 				spawnPos = ent.Position,
 				spawnRot = ent.Rotation or Rotation.Identity,
 				restPos = ent.Position,
-				phaseOffset = i * 1.57,
+				phaseOffset = i * 1.15,
 				carrier = nil,
 				delivered = false,
 			}
-			found += 1
+			totalFound += 1
+			if spec.tier == "QuartzCore" then
+				qCount += 1
+			elseif spec.tier == "BrassAstrolabe" then
+				aCount += 1
+			elseif spec.tier == "HorologistHeart" then
+				hCount += 1
+			end
 		else
-			warn("[GlassTide] Relic not found in world: " .. name)
+			warn("[GlassTide] Relic not found in world: " .. spec.name)
 		end
 	end
+
+	-- Also guarantee zero solid hitboxes on decorative glass/aura/beam/crystal props
+	local arena = World.FindDescendant("GlassTideArena")
+	if arena then
+		for _, desc in arena:Descendants() do
+			local n = desc.Name
+			if string.find(n, "Aura", 1, true)
+				or string.find(n, "Beam", 1, true)
+				or string.find(n, "Crystal", 1, true)
+				or string.find(n, "BeaconCrown", 1, true)
+			then
+				disableSolidCollisionTree(desc)
+			end
+		end
+	end
+
 	deliveryPad = World.FindDescendant(TideConfig.DELIVERY_PAD_NAME)
 	if not deliveryPad then
 		warn("[GlassTide] Delivery pad not found in world: " .. TideConfig.DELIVERY_PAD_NAME)
 	end
+
 	print(string.format(
-		"[GlassTide] Found %d QuartzCore relics (expected %d, deliveryPad=%s)",
-		found,
-		#TideConfig.RELIC_NAMES,
+		"[GlassTide] Found %d relics (%d QuartzCore, %d BrassAstrolabe, %d HorologistHeart, deliveryPad=%s)",
+		totalFound,
+		qCount,
+		aCount,
+		hCount,
 		tostring(deliveryPad ~= nil)
 	))
 end
@@ -135,7 +201,7 @@ local function findNearestAvailableRelic(pos: Vector3, maxRange: number?): (Reli
 	return best, closestAnyDist
 end
 
-local function computeDropPosition(char: Entity, relicEntity: Entity): Vector3
+local function computeDropPosition(char: Entity, relicEntity: Entity, halfHeight: number): Vector3
 	local p = char.Position :: Vector3
 	local fwd = getForwardVector(char)
 	local dropXZ = Vector3.new(
@@ -148,7 +214,7 @@ local function computeDropPosition(char: Entity, relicEntity: Entity): Vector3
 		Exclude = { char, relicEntity },
 	})
 	if hit and hit.Position then
-		return Vector3.new(hit.Position.X, hit.Position.Y + TideConfig.QUARTZ_CORE.HalfHeight, hit.Position.Z)
+		return Vector3.new(hit.Position.X, hit.Position.Y + halfHeight, hit.Position.Z)
 	end
 
 	return Vector3.new(dropXZ.X, p.Y - 0.5, dropXZ.Z)
@@ -171,9 +237,10 @@ local function sendLootState(player: Entity, force: boolean?)
 	if not char or not char.Position then
 		return
 	end
-	local shards = shardsByPlayer[player] or 0
+	local shards = PlayerData.GetShards(player)
 	local carriedName = carryingByPlayer[player]
-	local isCarrying = carriedName ~= nil
+	local carriedRec = if carriedName then relics[carriedName] else nil
+	local isCarrying = carriedRec ~= nil
 	local nearRelic: RelicRecord? = nil
 	if not isCarrying then
 		nearRelic = findNearestAvailableRelic(char.Position, TideConfig.QUARTZ_CORE.PromptRange)
@@ -189,9 +256,10 @@ local function sendLootState(player: Entity, force: boolean?)
 	Net.SendTo(player, TideConfig.Net.LootState, {
 		shards = shards,
 		carrying = isCarrying,
-		carryingName = if isCarrying then TideConfig.QUARTZ_CORE.DisplayName else "",
+		carryingName = if carriedRec then carriedRec.spec.displayName else "",
 		nearRelic = nearRelic ~= nil,
-		nearRelicName = if nearRelic then TideConfig.QUARTZ_CORE.DisplayName else "",
+		nearRelicName = if nearRelic then nearRelic.spec.displayName else "",
+		nearRelicValue = if nearRelic then nearRelic.spec.value else 0,
 	})
 end
 
@@ -205,7 +273,7 @@ function LootCarry.DropRelic(player: Entity, dropPos: Vector3?): boolean
 		return false
 	end
 	carryingByPlayer[player] = nil
-	applyCarrySpeed(player, false)
+	applyCarrySpeed(player, false, nil)
 
 	local rec = relics[relicName]
 	if rec and rec.entity:IsAlive() then
@@ -216,14 +284,13 @@ function LootCarry.DropRelic(player: Entity, dropPos: Vector3?): boolean
 		else
 			local char = getCharacterEntity(player)
 			if char and char.Position then
-				finalPos = computeDropPosition(char, rec.entity)
+				finalPos = computeDropPosition(char, rec.entity, rec.spec.halfHeight)
 			else
 				finalPos = rec.spawnPos
 			end
 		end
 		rec.restPos = finalPos
-		rec.entity.Anchored = true
-		rec.entity.Trigger = false
+		disableSolidCollisionTree(rec.entity)
 		rec.entity.Rotation = rec.spawnRot
 		rec.entity.Position = finalPos
 		rec.entity.Visible = true
@@ -262,15 +329,15 @@ local function tryPickup(player: Entity): boolean
 
 	nearest.carrier = player
 	carryingByPlayer[player] = nearest.name
-	nearest.entity.Anchored = true
-	nearest.entity.Trigger = true
+	disableSolidCollisionTree(nearest.entity)
 	nearest.entity.Visible = true
 
-	applyCarrySpeed(player, true)
+	applyCarrySpeed(player, true, nearest.spec)
 	print(string.format(
-		"[GlassTide] Pickup SUCCESS: %s picked up %s (dist=%.2f)",
+		"[GlassTide] Pickup SUCCESS: %s picked up %s (+%d shards, dist=%.2f)",
 		player.Name,
 		nearest.name,
+		nearest.spec.value,
 		closestDist or 0
 	))
 	sendLootState(player, true)
@@ -279,7 +346,7 @@ end
 
 local function deliverRelic(player: Entity, rec: RelicRecord)
 	carryingByPlayer[player] = nil
-	applyCarrySpeed(player, false)
+	applyCarrySpeed(player, false, nil)
 
 	rec.carrier = nil
 	rec.delivered = true
@@ -289,19 +356,19 @@ local function deliverRelic(player: Entity, rec: RelicRecord)
 		rec.entity.Position = Vector3.new(rec.spawnPos.X, -50, rec.spawnPos.Z)
 	end
 
-	local nextShards = (shardsByPlayer[player] or 0) + TideConfig.QUARTZ_CORE.Value
-	shardsByPlayer[player] = nextShards
+	local nextShards, totalExt = PlayerData.RecordExtraction(player, rec.spec.value)
 
 	print(string.format(
-		"[GlassTide] DELIVERY: %s delivered %s (+%d shards, total=%d)",
+		"[GlassTide] DELIVERY: %s delivered %s (+%d shards, total=%d, extractions=%d)",
 		player.Name,
 		rec.name,
-		TideConfig.QUARTZ_CORE.Value,
-		nextShards
+		rec.spec.value,
+		nextShards,
+		totalExt
 	))
 
 	Net.SendTo(player, TideConfig.Net.Alert, {
-		text = string.format("+%d GLASS SHARDS — EXTRACTED", TideConfig.QUARTZ_CORE.Value),
+		text = string.format("+%d GLASS SHARDS — EXTRACTED", rec.spec.value),
 		kind = "extract",
 	})
 	sendLootState(player, true)
@@ -309,7 +376,7 @@ end
 
 function LootCarry.RespawnAllRelics()
 	for player, _ in table.clone(carryingByPlayer) do
-		applyCarrySpeed(player, false)
+		applyCarrySpeed(player, false, nil)
 	end
 	table.clear(carryingByPlayer)
 
@@ -318,22 +385,21 @@ function LootCarry.RespawnAllRelics()
 		rec.delivered = false
 		rec.restPos = rec.spawnPos
 		if rec.entity:IsAlive() then
-			rec.entity.Anchored = true
-			rec.entity.Trigger = false
+			disableSolidCollisionTree(rec.entity)
 			rec.entity.Rotation = rec.spawnRot
 			rec.entity.Position = rec.spawnPos
 			rec.entity.Visible = true
 		end
 	end
 
-	print("[GlassTide] All QuartzCore relics respawned for new EBB cycle")
+	print("[GlassTide] All 6 relics respawned for new EBB cycle")
 	for _, player in Players.All() do
 		sendLootState(player, true)
 	end
 end
 
 function LootCarry.GetShards(player: Entity): number
-	return shardsByPlayer[player] or 0
+	return PlayerData.GetShards(player)
 end
 
 function LootCarry.Init()
@@ -353,11 +419,13 @@ function LootCarry.Init()
 
 		if data.action == "drop" then
 			LootCarry.DropRelic(player, nil)
+		elseif data.action == "beacon" then
+			Beacons.TryIgniteNearest(player)
 		else
 			if carryingByPlayer[player] ~= nil then
 				LootCarry.DropRelic(player, nil)
-			else
-				tryPickup(player)
+			elseif not tryPickup(player) then
+				Beacons.TryIgniteNearest(player)
 			end
 		end
 	end)
@@ -371,13 +439,14 @@ function LootCarry.Init()
 			end
 			elapsed += dt
 
-			-- Gentle hover/bob & slow rotation on uncarried relics so they feel alive
+			-- Gentle hover/bob & slow rotation on uncarried relics
 			for _, rec in relics do
 				if not rec.delivered and rec.carrier == nil and rec.entity:IsAlive() then
-					local bobY = math.sin(elapsed * 2.1 + rec.phaseOffset) * 0.32
+					local bobY = math.sin(elapsed * 2.1 + rec.phaseOffset) * 0.30
 					local yawDeg = (elapsed * 28 + rec.phaseOffset * 57) % 360
+					local tilt = if rec.spec.tier == "BrassAstrolabe" then 10 else 16
 					rec.entity.Position = Vector3.new(rec.restPos.X, rec.restPos.Y + bobY, rec.restPos.Z)
-					rec.entity.Rotation = Rotation.fromEuler(Vector3.new(14, yawDeg, 14))
+					rec.entity.Rotation = Rotation.fromEuler(Vector3.new(tilt, yawDeg, tilt))
 				end
 			end
 
@@ -396,9 +465,9 @@ function LootCarry.Init()
 					local p = char.Position
 					local fwd = getForwardVector(char)
 					rec.entity.Position = Vector3.new(
-						p.X + fwd.X * TideConfig.QUARTZ_CORE.CarryForwardOffset,
-						p.Y + TideConfig.QUARTZ_CORE.CarryUpOffset,
-						p.Z + fwd.Z * TideConfig.QUARTZ_CORE.CarryForwardOffset
+						p.X + fwd.X * rec.spec.carryForwardOffset,
+						p.Y + rec.spec.carryUpOffset,
+						p.Z + fwd.Z * rec.spec.carryForwardOffset
 					)
 					if isOnDeliveryPad(p) then
 						deliverRelic(player, rec)

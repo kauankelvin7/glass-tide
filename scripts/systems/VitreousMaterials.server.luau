@@ -190,26 +190,27 @@ function VitreousMaterials.EnsureDefined()
 		},
 	})
 
-	-- Optical Glass Tide ocean water
+	-- Deep volumetric optical Glass Tide ocean water (waves, refraction, shoreline foam, depth absorption)
 	ensureMaterial({
 		Name = "GlassTideOcean",
 		Pipeline = "Water",
 		Model = "UV",
 		Surface = {
-			Tint = Color.new(0.10, 0.58, 0.68),
-			RoughnessMult = 0.12,
+			-- Pure white material tint so GlassTideWater.Color controls upwelling color directly (no double-multiply!)
+			Tint = Color.new(1.0, 1.0, 1.0),
+			RoughnessMult = 0.06,
 		},
 		Water = {
-			Absorption = Vector3.new(0.14, 0.04, 0.03),
-			DepthScale = 1.0,
-			Refraction = 0.28,
-			FoamScale = 2.4,
-			FoamDepth = 1.2,
+			Absorption = Vector3.new(0.22, 0.06, 0.03),
+			DepthScale = 0.45,
+			Refraction = 0.35,
+			FoamScale = 1.6,
+			FoamDepth = 1.8,
 			FlowSpeed = 0.32,
-			FlowScale = 14.0,
-			WaveAmplitude = 0.24,
-			WaveScale = 18.0,
-			WaveSpeed = 1.05,
+			FlowScale = 16.0,
+			WaveAmplitude = 0.28,
+			WaveScale = 22.0,
+			WaveSpeed = 0.95,
 		},
 	})
 end
@@ -245,6 +246,11 @@ function VitreousMaterials.ApplyArenaMaterials()
 				ent.Light = { LightColor = Color.new(0.20, 0.88, 0.86), Intensity = 2.0, Range = 16 }
 			elseif ent.Name == "DeliveryPadLight" then
 				ent.Light = { LightColor = Color.new(0.22, 0.88, 0.84), Intensity = 1.5, Range = 14 }
+			elseif ent.Name == "BenchLampLight" then
+				ent.Light = { LightColor = Color.new(1.0, 0.76, 0.36), Intensity = 1.6, Range = 14 }
+			elseif startsWith(ent.Name, "BeaconLight_") then
+				-- Controlled by Beacons.server.luau (0 when unlit, 2.1 when lit)
+				continue
 			elseif l.Intensity > 2.2 then
 				ent.Light = { LightColor = l.LightColor, Intensity = 1.6, Range = math.min(l.Range, 24) }
 			end
@@ -257,26 +263,41 @@ function VitreousMaterials.ApplyArenaMaterials()
 		local name = ent.Name
 		if name == "GlassTideWater" then
 			ent.Material = "GlassTideOcean"
-			ent.Color = Color.new(0.10, 0.58, 0.68)
-			ent.Transparency = { Transparency = 0.28 }
+			ent.Color = Color.new(0.22, 0.78, 0.88)
+			ent.Transparency = { Transparency = 0.0 }
+			ent.Anchored = true
+			ent.Trigger = false
+			ent.ShadowOff = true
 			appliedCount += 1
-		elseif startsWith(name, "QuartzAura_") then
+		elseif startsWith(name, "QuartzAura_")
+			or startsWith(name, "AstrolabeAura_")
+			or startsWith(name, "HeartAura_")
+			or startsWith(name, "BeaconBeam_")
+		then
 			ent.Material = "LuminousQuartz"
 			appliedCount += 1
 		elseif startsWith(name, "QuartzCore_")
+			or startsWith(name, "BrassAstrolabe_")
+			or startsWith(name, "HorologistHeart_")
 			or startsWith(name, "VaultCrystal_")
 			or startsWith(name, "PadFrame")
 			or name == "DockDeliveryPad"
+			or name == "BenchHoloTablet"
 			or name == "SentinelEyeCore"
 		then
 			ent.Material = "QuartzCoreSolid"
 			appliedCount += 1
-		elseif startsWith(name, "DockLanternBulb_") or name == "DockBellClapper" then
+		elseif startsWith(name, "DockLanternBulb_") or name == "DockBellClapper" or name == "BenchLampBulb" then
 			ent.Material = "AmberLantern"
 			appliedCount += 1
 		elseif contains(name, "Brass")
 			or contains(name, "GearRim")
 			or contains(name, "GearSpoke")
+			or contains(name, "AstrolabeRing")
+			or contains(name, "HeartBrassCage")
+			or name == "HeartPedestalTrim"
+			or name == "BenchLampPost"
+			or startsWith(name, "BeaconCollar_")
 			or name == "DockBell"
 			or name == "DockBellYoke"
 			or name == "BellTowerCrown"
@@ -324,7 +345,7 @@ function VitreousMaterials.ApplyArenaMaterials()
 	local baseplate = World.FindDescendant("Baseplate")
 	if baseplate then
 		baseplate.Material = "WetObsidian"
-		baseplate.Color = Color.new(0.04, 0.07, 0.10)
+		baseplate.Color = Color.new(0.18, 0.26, 0.30)
 	end
 
 	print(string.format("[GlassTide] VitreousMaterials (Slang 2026 cel/crystal + optical water) applied to %d surfaces", appliedCount))

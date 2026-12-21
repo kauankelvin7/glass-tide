@@ -4,9 +4,12 @@
 
 local TideConfig = require("../shared/TideConfig")
 local VitreousMaterials = require("../systems/VitreousMaterials.server")
+local PlayerData = require("../systems/PlayerData.server")
+local Beacons = require("../systems/Beacons.server")
 local LootCarry = require("../systems/LootCarry.server")
 local SentinelAI = require("../systems/SentinelAI.server")
 local Tools = require("../systems/Tools.server")
+local Shop = require("../systems/Shop.server")
 
 -- Configure Vitreous Twilight coastal lighting (calibrated EV100 exposure, zero whiteout)
 World.Sun = {
@@ -48,8 +51,11 @@ World.Flare = {
 }
 
 VitreousMaterials.ApplyArenaMaterials()
+PlayerData.Init()
+Beacons.Init()
 SentinelAI.Init()
 Tools.Init()
+Shop.Init()
 
 local waterEntity: Entity? = World.FindDescendant(TideConfig.WATER_ENTITY_NAME)
 if not waterEntity then
@@ -110,6 +116,7 @@ local function onPhaseChanged(newPhase: TideConfig.TidePhaseId)
 	if newPhase == "EBB" then
 		if lastPhase ~= nil then
 			LootCarry.RespawnAllRelics()
+			Beacons.ResetAllBeacons()
 		end
 		broadcastAlert("EBB — DEEP VAULTS OPENING", "info")
 	elseif newPhase == "LOW_FLOOR" then
@@ -187,8 +194,10 @@ task.spawn(function()
 			end
 		end
 
+		-- Position the 44-unit volumetric water block so its TOP SURFACE sits at exact surfaceY
+		local surfaceY = waterY
 		if w and w:IsAlive() then
-			w.Position = Vector3.new(waterBaseX, waterY, waterBaseZ)
+			w.Position = Vector3.new(waterBaseX, surfaceY - TideConfig.WATER_HALF_HEIGHT, waterBaseZ)
 		end
 
 		if phase ~= lastPhase then
@@ -197,7 +206,7 @@ task.spawn(function()
 			broadcastAccum = 1
 		end
 
-		checkSubmersion(phase, waterY, dt)
+		checkSubmersion(phase, surfaceY, dt)
 
 		broadcastAccum += dt
 		if broadcastAccum >= 0.1 then
@@ -206,7 +215,7 @@ task.spawn(function()
 				phase = phase,
 				label = label,
 				timeRemaining = phaseRemaining,
-				waterY = waterY,
+				waterY = surfaceY,
 				cycleDuration = duration,
 			})
 		end

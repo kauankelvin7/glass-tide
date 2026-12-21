@@ -1,11 +1,12 @@
 --!strict
--- Glass Tide (v0.3) — Server-authoritative Core Tools:
--- [F] Resonance Lantern (toggle), [R] Resonance Pulse (8s CD, stuns Coral Sentinel 3.5s),
--- [G] Brass Grapple (6s CD, smooth pull toward anchor up to 32 units).
+-- Glass Tide (v0.7) — Server-authoritative Core Tools with live upgrade scaling:
+-- [F] Resonance Lantern (toggle), [R] Resonance Pulse (stun/CD upgrade),
+-- [G] Brass Grapple (range/CD upgrade).
 
 local TideConfig = require("../shared/TideConfig")
 local LootCarry = require("./LootCarry.server")
 local SentinelAI = require("./SentinelAI.server")
+local PlayerData = require("./PlayerData.server")
 
 local Tools = {}
 
@@ -60,9 +61,26 @@ local function pushToolState(player: Entity, force: boolean?)
 	})
 end
 
+function Tools.RefreshLanternStats(player: Entity)
+	local lanternLv = PlayerData.GetUpgradeLevel(player, "Lantern")
+	local lightRange = TideConfig.GetLanternStats(lanternLv)
+	SentinelAI.SetPlayerLantern(player, lanternOnByPlayer[player] == true, lanternLv)
+
+	local orb = lanternOrbByPlayer[player]
+	if orb and orb:IsAlive() then
+		orb.Light = {
+			LightColor = Color.fromRGB(130, 238, 224),
+			Intensity = TideConfig.TOOLS.LanternIntensity,
+			Range = lightRange,
+		}
+	end
+end
+
 local function setLantern(player: Entity, enabled: boolean)
 	lanternOnByPlayer[player] = enabled
-	SentinelAI.SetPlayerLantern(player, enabled)
+	local lanternLv = PlayerData.GetUpgradeLevel(player, "Lantern")
+	local lightRange = TideConfig.GetLanternStats(lanternLv)
+	SentinelAI.SetPlayerLantern(player, enabled, lanternLv)
 
 	local existing = lanternOrbByPlayer[player]
 	if enabled then
@@ -79,14 +97,16 @@ local function setLantern(player: Entity, enabled: boolean)
 					Trigger = true,
 					ShadowOff = true,
 					Color = Color.fromRGB(115, 242, 232),
-					Material = "LuminousQuartz",
+					Material = "QuartzCoreSolid",
 					Light = {
 						LightColor = Color.fromRGB(130, 238, 224),
 						Intensity = TideConfig.TOOLS.LanternIntensity,
-						Range = TideConfig.TOOLS.LanternRange,
+						Range = lightRange,
 					},
 				})
 				lanternOrbByPlayer[player] = orb
+			else
+				Tools.RefreshLanternStats(player)
 			end
 		end
 	else
@@ -96,7 +116,7 @@ local function setLantern(player: Entity, enabled: boolean)
 		lanternOrbByPlayer[player] = nil
 	end
 
-	print(string.format("[GlassTide] Tool [F] Lantern %s for %s", if enabled then "ON" else "OFF", player.Name))
+	print(string.format("[GlassTide] Tool [F] Lantern %s for %s (range=%du, Lv%d)", if enabled then "ON" else "OFF", player.Name, lightRange, lanternLv))
 	pushToolState(player, true)
 end
 
@@ -110,8 +130,11 @@ local function firePulse(player: Entity)
 		return
 	end
 
+	local pulseLv = PlayerData.GetUpgradeLevel(player, "Pulse")
+	local stunDuration, cooldown = TideConfig.GetPulseStats(pulseLv)
+
 	local origin = av.Position
-	pulseCooldownByPlayer[player] = TideConfig.TOOLS.PulseCooldown
+	pulseCooldownByPlayer[player] = cooldown
 
 	Net.SendAll(TideConfig.Net.PulseFX, {
 		originX = origin.X,
@@ -125,10 +148,10 @@ local function firePulse(player: Entity)
 	if sentinelPos then
 		local dist = distance3(origin, sentinelPos)
 		if dist <= TideConfig.TOOLS.PulseRadius then
-			if SentinelAI.Stun(TideConfig.TOOLS.PulseStunDuration, player) then
+			if SentinelAI.Stun(stunDuration, player) then
 				stunnedAny = true
 				Net.SendAll(TideConfig.Net.Alert, {
-					text = string.format("SENTINEL STUNNED — %.1fs", TideConfig.TOOLS.PulseStunDuration),
+					text = string.format("SENTINEL STUNNED — %.1fs", stunDuration),
 					kind = "extract",
 				})
 			end
@@ -136,8 +159,11 @@ local function firePulse(player: Entity)
 	end
 
 	print(string.format(
-		"[GlassTide] Tool [R] Resonance Pulse fired by %s (stunnedSentinel=%s)",
+		"[GlassTide] Tool [R] Resonance Pulse fired by %s (Lv%d, stun=%.1fs, cd=%.1fs, stunnedSentinel=%s)",
 		player.Name,
+		pulseLv,
+		stunDuration,
+		cooldown,
 		tostring(stunnedAny)
 	))
 	pushToolState(player, true)
@@ -153,18 +179,20 @@ local function fireGrapple(player: Entity, data: { hitX: number, hitY: number, h
 		return
 	end
 
+	local grappleLv = PlayerData.GetUpgradeLevel(player, "Grapple")
+	local maxRange, cooldown = TideConfig.GetGrappleStats(grappleLv)
+
 	local startPos = av.Position
 	local anchorPos: Vector3? = nil
 
 	if data.hasHit then
 		local candidate = Vector3.new(data.hitX, data.hitY, data.hitZ)
 		local dist = distance3(startPos, candidate)
-		if dist >= 3.0 and dist <= (TideConfig.TOOLS.GrappleMaxRange + 3.0) then
+		if dist >= 3.0 and dist <= (maxRange + 3.0) then
 			anchorPos = candidate
 		end
 	end
 
-	-- Fallback forward raycast on server if client didn't provide a valid hit
 	if not anchorPos then
 		local fwd = av:ToGlobalDirection(Vector3.new(0, 0, -1))
 		local water = World.FindDescendant(TideConfig.WATER_ENTITY_NAME)
@@ -174,7 +202,7 @@ local function fireGrapple(player: Entity, data: { hitX: number, hitY: number, h
 			table.insert(exclude, water)
 		end
 		local rayOrigin = Vector3.new(startPos.X, startPos.Y + 1.5, startPos.Z)
-		local hit = Physics.Raycast(rayOrigin, fwd, TideConfig.TOOLS.GrappleMaxRange, {
+		local hit = Physics.Raycast(rayOrigin, fwd, maxRange, {
 			Exclude = exclude,
 		})
 		if hit and hit.Position then
@@ -183,7 +211,7 @@ local function fireGrapple(player: Entity, data: { hitX: number, hitY: number, h
 	end
 
 	if not anchorPos then
-		print(string.format("[GlassTide] Tool [G] Brass Grapple missed for %s (no solid anchor within %du)", player.Name, TideConfig.TOOLS.GrappleMaxRange))
+		print(string.format("[GlassTide] Tool [G] Brass Grapple missed for %s (no solid anchor within %du)", player.Name, maxRange))
 		Net.SendTo(player, TideConfig.Net.Alert, {
 			text = "GRAPPLE — NO ANCHOR IN RANGE",
 			kind = "info",
@@ -196,7 +224,6 @@ local function fireGrapple(player: Entity, data: { hitX: number, hitY: number, h
 	local duration = if carrying then TideConfig.TOOLS.GrappleHeavyDuration else TideConfig.TOOLS.GrappleDuration
 	local arcHeight = if carrying then 1.4 else 2.4
 
-	-- Pull slightly short of the wall and slightly above hit point so the player lands cleanly on ledges
 	local dx = anchor.X - startPos.X
 	local dy = anchor.Y - startPos.Y
 	local dz = anchor.Z - startPos.Z
@@ -209,7 +236,7 @@ local function fireGrapple(player: Entity, data: { hitX: number, hitY: number, h
 		startPos.Z + dz * factor
 	)
 
-	grappleCooldownByPlayer[player] = TideConfig.TOOLS.GrappleCooldown
+	grappleCooldownByPlayer[player] = cooldown
 	activeGrapples[player] = {
 		startPos = startPos,
 		targetPos = targetPos,
@@ -229,8 +256,11 @@ local function fireGrapple(player: Entity, data: { hitX: number, hitY: number, h
 	})
 
 	print(string.format(
-		"[GlassTide] Tool [G] Brass Grapple fired by %s -> (%.1f, %.1f, %.1f) [dist=%.1f, carrying=%s]",
+		"[GlassTide] Tool [G] Brass Grapple fired by %s (Lv%d, range=%du, cd=%.1fs) -> (%.1f, %.1f, %.1f) [dist=%.1f, carrying=%s]",
 		player.Name,
+		grappleLv,
+		maxRange,
+		cooldown,
 		anchor.X,
 		anchor.Y,
 		anchor.Z,
@@ -260,7 +290,7 @@ function Tools.Init()
 		end
 	end)
 
-	print("[GlassTide] Tools initialized ([F] Lantern, [R] Resonance Pulse, [G] Brass Grapple)")
+	print("[GlassTide] Tools initialized ([F] Lantern, [R] Resonance Pulse, [G] Brass Grapple — upgrade scaling enabled)")
 
 	task.spawn(function()
 		while true do
@@ -269,7 +299,6 @@ function Tools.Init()
 				continue
 			end
 
-			-- Update cooldowns & lantern orb attachment
 			for _, player in Players.All() do
 				if not player:IsAlive() then
 					continue
@@ -284,7 +313,6 @@ function Tools.Init()
 					grappleCooldownByPlayer[player] = math.max(0, gCd - dt)
 				end
 
-				-- Follow player Avatar with Resonance Lantern light orb
 				local orb = lanternOrbByPlayer[player]
 				if lanternOnByPlayer[player] and orb and orb:IsAlive() then
 					local av = getAvatar(player)
@@ -303,7 +331,6 @@ function Tools.Init()
 				pushToolState(player, false)
 			end
 
-			-- Step active Brass Grapple pulls smoothly
 			for player, g in table.clone(activeGrapples) do
 				local av = getAvatar(player)
 				if not av then
@@ -312,7 +339,6 @@ function Tools.Init()
 				end
 				g.elapsed += dt
 				local t = math.clamp(g.elapsed / g.duration, 0, 1)
-				-- Smooth ease-out curve + gentle upward arc
 				local ease = 1 - (1 - t) * (1 - t)
 				local arcY = math.sin(t * math.pi) * g.arcHeight
 				local pos = Vector3.new(

@@ -1,14 +1,16 @@
 --!strict
--- Glass Tide (v0.3) — Polished Client HUD (English only).
+-- Glass Tide (v0.7) — Polished Client HUD (English only).
 -- Deep obsidian panels (#0D1014), cyan/amber accents (#38D9C8 / #F5B041),
--- Top-Center Tide Bar, Alert Toast, Bottom-Left Shards, Bottom-Center [E] Prompt,
--- Bottom-Right Tool Bar ([F] Lantern, [R] Pulse, [G] Grapple), and Underwater Screen Tint.
+-- Top-Center Tide Bar, Top-Left First-Run Onboarding (auto-hides after 1st extraction),
+-- Alert Toast, Bottom-Left Glass Shards, Bottom-Center smart [E] Prompt,
+-- Bottom-Right Tool Bar, Upgrade Bench Modal UI, and Underwater Screen Tint.
 -- Note: UIVector.new uses (scaleX, scaleY, pointsX, pointsY).
 
 local TideConfig = require("../shared/TideConfig")
 
 -- Palette
 local OBSIDIAN_BG = Color.fromRGB(13, 16, 20, 1)         -- #0D1014
+local ROW_BG = Color.fromRGB(19, 25, 33, 1)              -- subtle row card
 local KEYCAP_BG = Color.fromRGB(24, 32, 41, 1)           -- #182029
 local DIVIDER_COL = Color.fromRGB(48, 59, 74, 1)         -- subtle hairline
 local CYAN_ACCENT = Color.fromRGB(56, 217, 200, 1)       -- #38D9C8
@@ -71,7 +73,7 @@ local hudRoot = World.Spawn({
 })
 
 --------------------------------------------------------------------------------
--- 0. Underwater Immersion Tint Overlay (full-screen translucent turquoise wash)
+-- 0. Underwater Immersion Tint Overlay
 --------------------------------------------------------------------------------
 local underwaterOverlay = World.Spawn({
 	Name = "UnderwaterTintOverlay",
@@ -87,7 +89,7 @@ local underwaterOverlay = World.Spawn({
 })
 
 --------------------------------------------------------------------------------
--- 1. Top-Center Tide Bar (Pill layout: Phase | Countdown | Water Level)
+-- 1. Top-Center Tide Bar (Phase | Countdown | Water Level)
 --------------------------------------------------------------------------------
 local topPanel = World.Spawn({
 	Name = "TideTopBar",
@@ -199,7 +201,64 @@ local waterLabel = World.Spawn({
 })
 
 --------------------------------------------------------------------------------
--- 2. Center-Top Bell / Action Toast (Smooth fade in/out banner)
+-- 2. Top-Left Minimalist Onboarding Strip (auto-hides once TotalExtractions >= 1)
+--------------------------------------------------------------------------------
+local onboardingPanel = World.Spawn({
+	Name = "OnboardingStrip",
+	Parent = hudRoot,
+	Visible = true,
+	UIRect = {
+		Position = UIVector.new(0, 0, 20, 304),
+		Size = UIVector.fromPoints(346, 86),
+		AnchorPoint = Vector2.new(0, 0),
+	},
+	UIPanel = { Color = OBSIDIAN_BG, Opacity = 0.78 },
+	UIBorder = { Color = CYAN_ACCENT, Width = 1.2, Opacity = 0.55 },
+	UICornerRadii = { Radii = Insets.all(7) },
+	UIOrder = { ZIndex = 19 },
+})
+
+World.Spawn({
+	Name = "OnboardingAccent",
+	Parent = onboardingPanel,
+	UIRect = {
+		Position = UIVector.new(0, 0.5, 0, 0),
+		Size = UIVector.fromPoints(3, 66),
+		AnchorPoint = Vector2.new(0, 0.5),
+	},
+	UIPanel = { Color = CYAN_ACCENT, Opacity = 0.9 },
+	UICornerRadii = { Radii = Insets.all(2) },
+})
+
+local onboardLines = {
+	"1. Descend during EBB",
+	"2. Collect Relics [E] · Stun [R] · Grapple [G]",
+	"3. Deliver to Cyan Pad before 3rd Bell",
+}
+for i, line in onboardLines do
+	World.Spawn({
+		Name = "OnboardLine_" .. tostring(i),
+		Parent = onboardingPanel,
+		UIRect = {
+			Position = UIVector.new(0, 0, 14, 10 + (i - 1) * 23),
+			Size = UIVector.fromPoints(320, 20),
+			AnchorPoint = Vector2.new(0, 0),
+		},
+		UITextSource = { Text = line },
+		UITextStyle = {
+			FontFamily = "Montserrat",
+			FontWeight = 600,
+			Size = 13,
+			Color = if i == 1 then TEXT_PRIMARY else TEXT_SECONDARY,
+			HAlign = "Left",
+			VAlign = "Center",
+			NoTranslate = true,
+		},
+	})
+end
+
+--------------------------------------------------------------------------------
+-- 3. Center-Top Bell / Action Toast (Smooth fade in/out banner)
 --------------------------------------------------------------------------------
 local toastPanel = World.Spawn({
 	Name = "AlertToast",
@@ -208,13 +267,13 @@ local toastPanel = World.Spawn({
 	UIGroupOpacity = 0,
 	UIRect = {
 		Position = UIVector.new(0.5, 0, 0, 84),
-		Size = UIVector.fromPoints(460, 44),
+		Size = UIVector.fromPoints(468, 44),
 		AnchorPoint = Vector2.new(0.5, 0),
 	},
 	UIPanel = { Color = OBSIDIAN_BG, Opacity = 0.9 },
 	UIBorder = { Color = AMBER_ACCENT, Width = 1.5, Opacity = 0.85 },
 	UICornerRadii = { Radii = Insets.all(7) },
-	UIOrder = { ZIndex = 23 },
+	UIOrder = { ZIndex = 26 },
 })
 
 local toastStripe = World.Spawn({
@@ -227,7 +286,7 @@ local toastStripe = World.Spawn({
 	},
 	UIPanel = { Color = AMBER_ACCENT, Opacity = 1 },
 	UICornerRadii = { Radii = Insets.all(2) },
-	UIOrder = { ZIndex = 24 },
+	UIOrder = { ZIndex = 27 },
 })
 
 local toastLabel = World.Spawn({
@@ -235,7 +294,7 @@ local toastLabel = World.Spawn({
 	Parent = toastPanel,
 	UIRect = {
 		Position = UIVector.fromScale(0.5, 0.5),
-		Size = UIVector.fromPoints(424, 32),
+		Size = UIVector.fromPoints(432, 32),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 	},
 	UITextSource = { Text = "" },
@@ -251,7 +310,7 @@ local toastLabel = World.Spawn({
 })
 
 --------------------------------------------------------------------------------
--- 3. Bottom-Left Status Block (GLASS SHARDS label + bold numeric counter)
+-- 4. Bottom-Left Status Block (GLASS SHARDS)
 --------------------------------------------------------------------------------
 local bottomPanel = World.Spawn({
 	Name = "LootStatusPanel",
@@ -321,7 +380,7 @@ local shardsValueLabel = World.Spawn({
 })
 
 --------------------------------------------------------------------------------
--- 4. Bottom-Center Contextual Action Prompt ([E] keycap badge + action text)
+-- 5. Bottom-Center Smart Contextual Prompt ([E] keycap badge + action text)
 --------------------------------------------------------------------------------
 local promptPanel = World.Spawn({
 	Name = "ActionPrompt",
@@ -329,7 +388,7 @@ local promptPanel = World.Spawn({
 	Visible = false,
 	UIRect = {
 		Position = UIVector.new(0.5, 1, 0, -24),
-		Size = UIVector.fromPoints(280, 48),
+		Size = UIVector.fromPoints(300, 48),
 		AnchorPoint = Vector2.new(0.5, 1),
 	},
 	UIPanel = { Color = OBSIDIAN_BG, Opacity = 0.88 },
@@ -377,7 +436,7 @@ local promptTextLabel = World.Spawn({
 	Parent = promptPanel,
 	UIRect = {
 		Position = UIVector.new(0, 0.5, 52, 0),
-		Size = UIVector.fromPoints(216, 30),
+		Size = UIVector.fromPoints(236, 30),
 		AnchorPoint = Vector2.new(0, 0.5),
 	},
 	UITextSource = { Text = "PICK UP QUARTZ CORE" },
@@ -393,7 +452,7 @@ local promptTextLabel = World.Spawn({
 })
 
 --------------------------------------------------------------------------------
--- 5. Bottom-Right Tool Bar ([F] LANTERN | [R] PULSE | [G] GRAPPLE)
+-- 6. Bottom-Right Tool Bar (shifted up above Studio FPS overlay)
 --------------------------------------------------------------------------------
 local toolBarPanel = World.Spawn({
 	Name = "ToolBarPanel",
@@ -523,15 +582,337 @@ World.Spawn({
 local grappleKeycap, grappleStatus = createToolSlot("GrappleSlot", "G", "GRAPPLE", "READY", 240)
 
 --------------------------------------------------------------------------------
--- State, Toast Fade & Underwater Immersion
+-- 7. Upgrade Bench Modal UI (centered, zero overlap with bars)
+--------------------------------------------------------------------------------
+local benchModal = World.Spawn({
+	Name = "UpgradeBenchModal",
+	Parent = hudRoot,
+	Visible = false,
+	UIRect = {
+		Position = UIVector.new(0.5, 0.5, 0, -32),
+		Size = UIVector.fromPoints(612, 372),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+	},
+	UIPanel = { Color = OBSIDIAN_BG, Opacity = 0.92 },
+	UIBorder = { Color = CYAN_ACCENT, Width = 1.6, Opacity = 0.88 },
+	UICornerRadii = { Radii = Insets.all(10) },
+	UIOrder = { ZIndex = 30 },
+})
+
+World.Spawn({
+	Name = "BenchTitle",
+	Parent = benchModal,
+	UIRect = {
+		Position = UIVector.new(0, 0, 22, 16),
+		Size = UIVector.fromPoints(240, 28),
+		AnchorPoint = Vector2.new(0, 0),
+	},
+	UITextSource = { Text = "UPGRADE BENCH" },
+	UITextStyle = {
+		FontFamily = "Montserrat",
+		FontWeight = 800,
+		Size = 18,
+		Color = CYAN_ACCENT,
+		HAlign = "Left",
+		VAlign = "Center",
+		NoTranslate = true,
+	},
+})
+
+local benchShardsLabel = World.Spawn({
+	Name = "BenchShardsLabel",
+	Parent = benchModal,
+	UIRect = {
+		Position = UIVector.new(0, 0, 260, 16),
+		Size = UIVector.fromPoints(220, 28),
+		AnchorPoint = Vector2.new(0, 0),
+	},
+	UITextSource = { Text = "SHARDS: 0" },
+	UITextStyle = {
+		FontFamily = "RobotoMono",
+		FontWeight = 700,
+		Size = 15,
+		Color = AMBER_ACCENT,
+		HAlign = "Center",
+		VAlign = "Center",
+		NoTranslate = true,
+	},
+})
+
+local benchCloseBtn = World.Spawn({
+	Name = "BenchCloseBtn",
+	Parent = benchModal,
+	UIButton = true,
+	UIRect = {
+		Position = UIVector.new(1, 0, -20, 15),
+		Size = UIVector.fromPoints(102, 30),
+		AnchorPoint = Vector2.new(1, 0),
+	},
+	UIPanel = { Color = KEYCAP_BG, Opacity = 0.96 },
+	UIBorder = { Color = DIVIDER_COL, Width = 1.2, Opacity = 0.95 },
+	UICornerRadii = { Radii = Insets.all(6) },
+	UIOrder = { ZIndex = 32 },
+})
+
+World.Spawn({
+	Name = "BenchCloseText",
+	Parent = benchCloseBtn,
+	UIRect = {
+		Position = UIVector.fromScale(0.5, 0.5),
+		Size = UIVector.fromPoints(92, 24),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+	},
+	UITextSource = { Text = "CLOSE [E]" },
+	UITextStyle = {
+		FontFamily = "Montserrat",
+		FontWeight = 700,
+		Size = 13,
+		Color = TEXT_PRIMARY,
+		HAlign = "Center",
+		VAlign = "Center",
+		NoTranslate = true,
+	},
+})
+
+World.Spawn({
+	Name = "BenchHeaderLine",
+	Parent = benchModal,
+	UIRect = {
+		Position = UIVector.new(0.5, 0, 0, 56),
+		Size = UIVector.fromPoints(572, 1),
+		AnchorPoint = Vector2.new(0.5, 0),
+	},
+	UIPanel = { Color = DIVIDER_COL, Opacity = 0.9 },
+})
+
+type UpgradeRowUI = {
+	id: TideConfig.UpgradeId,
+	pipsLabel: Entity,
+	statLabel: Entity,
+	buyBtn: Entity,
+	buyText: Entity,
+}
+
+local upgradeRows: { [string]: UpgradeRowUI } = {}
+local benchFeedbackLabel = World.Spawn({
+	Name = "BenchFeedback",
+	Parent = benchModal,
+	UIRect = {
+		Position = UIVector.new(0.5, 1, 0, -14),
+		Size = UIVector.fromPoints(560, 22),
+		AnchorPoint = Vector2.new(0.5, 1),
+	},
+	UITextSource = { Text = "PRESS [E] OR [ESC] TO CLOSE" },
+	UITextStyle = {
+		FontFamily = "RobotoMono",
+		FontWeight = 600,
+		Size = 13,
+		Color = TEXT_MUTED,
+		HAlign = "Center",
+		VAlign = "Center",
+		NoTranslate = true,
+	},
+})
+
+local upgradeDefs: { TideConfig.UpgradeDef } = {
+	TideConfig.UPGRADES.Harness,
+	TideConfig.UPGRADES.Grapple,
+	TideConfig.UPGRADES.Pulse,
+	TideConfig.UPGRADES.Lantern,
+}
+
+for idx, def in upgradeDefs do
+	local rowY = 68 + (idx - 1) * 66
+	local row = World.Spawn({
+		Name = "UpgradeRow_" .. def.id,
+		Parent = benchModal,
+		UIRect = {
+			Position = UIVector.new(0.5, 0, 0, rowY),
+			Size = UIVector.fromPoints(572, 56),
+			AnchorPoint = Vector2.new(0.5, 0),
+		},
+		UIPanel = { Color = ROW_BG, Opacity = 0.92 },
+		UIBorder = { Color = DIVIDER_COL, Width = 1.0, Opacity = 0.85 },
+		UICornerRadii = { Radii = Insets.all(7) },
+		UIOrder = { ZIndex = 31 },
+	})
+
+	World.Spawn({
+		Name = "RowName_" .. def.id,
+		Parent = row,
+		UIRect = {
+			Position = UIVector.new(0, 0, 14, 8),
+			Size = UIVector.fromPoints(260, 20),
+			AnchorPoint = Vector2.new(0, 0),
+		},
+		UITextSource = { Text = def.name },
+		UITextStyle = {
+			FontFamily = "Montserrat",
+			FontWeight = 700,
+			Size = 14,
+			Color = TEXT_PRIMARY,
+			HAlign = "Left",
+			VAlign = "Center",
+			NoTranslate = true,
+		},
+	})
+
+	local pipsLbl = World.Spawn({
+		Name = "RowPips_" .. def.id,
+		Parent = row,
+		UIRect = {
+			Position = UIVector.new(0, 0, 290, 8),
+			Size = UIVector.fromPoints(90, 20),
+			AnchorPoint = Vector2.new(0, 0),
+		},
+		UITextSource = { Text = "○ ○ ○" },
+		UITextStyle = {
+			FontFamily = "Montserrat",
+			FontWeight = 700,
+			Size = 14,
+			Color = CYAN_ACCENT,
+			HAlign = "Left",
+			VAlign = "Center",
+			NoTranslate = true,
+		},
+	})
+
+	local statLbl = World.Spawn({
+		Name = "RowStat_" .. def.id,
+		Parent = row,
+		UIRect = {
+			Position = UIVector.new(0, 0, 14, 30),
+			Size = UIVector.fromPoints(390, 18),
+			AnchorPoint = Vector2.new(0, 0),
+		},
+		UITextSource = { Text = def.statLabels[1] .. "  ->  " .. def.statLabels[2] },
+		UITextStyle = {
+			FontFamily = "RobotoMono",
+			FontWeight = 500,
+			Size = 13,
+			Color = TEXT_SECONDARY,
+			HAlign = "Left",
+			VAlign = "Center",
+			NoTranslate = true,
+		},
+	})
+
+	local buyBtn = World.Spawn({
+		Name = "RowBuyBtn_" .. def.id,
+		Parent = row,
+		UIButton = true,
+		UIRect = {
+			Position = UIVector.new(1, 0.5, -12, 0),
+			Size = UIVector.fromPoints(128, 36),
+			AnchorPoint = Vector2.new(1, 0.5),
+		},
+		UIPanel = { Color = KEYCAP_BG, Opacity = 0.98 },
+		UIBorder = { Color = CYAN_ACCENT, Width = 1.4, Opacity = 0.9 },
+		UICornerRadii = { Radii = Insets.all(6) },
+		UIOrder = { ZIndex = 32 },
+	})
+
+	local buyText = World.Spawn({
+		Name = "RowBuyText_" .. def.id,
+		Parent = buyBtn,
+		UIRect = {
+			Position = UIVector.fromScale(0.5, 0.5),
+			Size = UIVector.fromPoints(118, 28),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+		},
+		UITextSource = { Text = string.format("BUY  %d", def.costs[1]) },
+		UITextStyle = {
+			FontFamily = "RobotoMono",
+			FontWeight = 700,
+			Size = 13,
+			Color = CYAN_ACCENT,
+			HAlign = "Center",
+			VAlign = "Center",
+			NoTranslate = true,
+		},
+	})
+
+	buyBtn:On(Component.UIButton.Clicked, function()
+		Net.Send(TideConfig.Net.ShopRequest, { upgradeId = def.id })
+	end)
+
+	upgradeRows[def.id] = {
+		id = def.id,
+		pipsLabel = pipsLbl,
+		statLabel = statLbl,
+		buyBtn = buyBtn,
+		buyText = buyText,
+	}
+end
+
+--------------------------------------------------------------------------------
+-- State Management
 --------------------------------------------------------------------------------
 local activeToastId = 0
 local serverCarrying = false
 local serverCarryingName = ""
 local serverNearRelic = false
 local serverNearRelicName = ""
+local serverNearRelicValue = 0
 local currentWaterY = 20.0
 local currentUnderwaterOpacity = 0.0
+
+local profileShards = 0
+local profileExtractions = 0
+local profileLevels: { [string]: number } = { Harness = 0, Grapple = 0, Pulse = 0, Lantern = 0 }
+local beaconLitState: { [string]: boolean } = { Beacon_Mid = false, Beacon_Vault = false }
+local benchOpen = false
+local localNearRelic = false
+local localNearBeacon = false
+local localNearBench = false
+
+local function formatPips(lv: number): string
+	local filled = math.clamp(lv, 0, TideConfig.MAX_UPGRADE_LEVEL)
+	local parts: { string } = {}
+	for i = 1, TideConfig.MAX_UPGRADE_LEVEL do
+		table.insert(parts, if i <= filled then "●" else "○")
+	end
+	return table.concat(parts, " ")
+end
+
+local function refreshBenchUI()
+	benchShardsLabel.UITextSource = { Text = string.format("SHARDS: %d", profileShards) }
+	for _, def in upgradeDefs do
+		local ui = upgradeRows[def.id]
+		if not ui then
+			continue
+		end
+		local lv = profileLevels[def.id] or 0
+		ui.pipsLabel.UITextSource = { Text = formatPips(lv) }
+		if lv >= TideConfig.MAX_UPGRADE_LEVEL then
+			ui.statLabel.UITextSource = { Text = def.statLabels[4] .. "  (MAX)" }
+			ui.buyText.UITextSource = { Text = "MAX LEVEL" }
+			ui.buyText.UITextStyle = { Color = TEXT_MUTED }
+			ui.buyBtn.UIBorder = { Color = DIVIDER_COL, Width = 1.2, Opacity = 0.8 }
+		else
+			local cost = def.costs[lv + 1]
+			local canAfford = profileShards >= cost
+			ui.statLabel.UITextSource = { Text = def.statLabels[lv + 1] .. "  ->  " .. def.statLabels[lv + 2] }
+			ui.buyText.UITextSource = { Text = string.format("BUY  %d", cost) }
+			ui.buyText.UITextStyle = { Color = if canAfford then CYAN_ACCENT else AMBER_ACCENT }
+			ui.buyBtn.UIBorder = { Color = if canAfford then CYAN_ACCENT else AMBER_ACCENT, Width = 1.4, Opacity = if canAfford then 0.95 else 0.55 }
+		end
+	end
+end
+
+local function setBenchOpen(open: boolean)
+	benchOpen = open
+	benchModal.Visible = open
+	if open then
+		benchFeedbackLabel.UITextSource = { Text = "PRESS [E] OR [ESC] TO CLOSE" }
+		benchFeedbackLabel.UITextStyle = { Color = TEXT_MUTED }
+		refreshBenchUI()
+	end
+end
+
+benchCloseBtn:On(Component.UIButton.Clicked, function()
+	setBenchOpen(false)
+end)
 
 local function showToast(text: string, kind: string)
 	activeToastId += 1
@@ -579,11 +960,15 @@ local function showToast(text: string, kind: string)
 	end)
 end
 
-local function updatePromptDisplay(localNear: boolean)
+local function updatePromptDisplay()
+	if benchOpen then
+		promptPanel.Visible = false
+		return
+	end
 	if serverCarrying then
-		local display = if serverCarryingName ~= "" then serverCarryingName else TideConfig.QUARTZ_CORE.DisplayName
-		promptPanel.UIRect = { Size = UIVector.fromPoints(426, 48) }
-		promptTextLabel.UIRect = { Size = UIVector.fromPoints(360, 30) }
+		local display = if serverCarryingName ~= "" then serverCarryingName else "RELIC"
+		promptPanel.UIRect = { Size = UIVector.fromPoints(446, 48) }
+		promptTextLabel.UIRect = { Size = UIVector.fromPoints(382, 30) }
 		promptPanel.UIBorder = { Color = AMBER_ACCENT, Width = 1.5, Opacity = 0.9 }
 		promptKeycap.UIBorder = { Color = AMBER_ACCENT, Width = 1.5, Opacity = 0.95 }
 		promptTextLabel.UITextSource = {
@@ -591,43 +976,67 @@ local function updatePromptDisplay(localNear: boolean)
 		}
 		promptTextLabel.UITextStyle = { Color = AMBER_ACCENT }
 		promptPanel.Visible = true
-	elseif serverNearRelic or localNear then
-		local display = if serverNearRelicName ~= "" then serverNearRelicName else TideConfig.QUARTZ_CORE.DisplayName
-		promptPanel.UIRect = { Size = UIVector.fromPoints(282, 48) }
-		promptTextLabel.UIRect = { Size = UIVector.fromPoints(218, 30) }
+	elseif serverNearRelic or localNearRelic then
+		local display = if serverNearRelicName ~= "" then serverNearRelicName else "RELIC"
+		local valText = if serverNearRelicValue > 0 then string.format(" (+%d)", serverNearRelicValue) else ""
+		promptPanel.UIRect = { Size = UIVector.fromPoints(336, 48) }
+		promptTextLabel.UIRect = { Size = UIVector.fromPoints(272, 30) }
 		promptPanel.UIBorder = { Color = CYAN_ACCENT, Width = 1.5, Opacity = 0.85 }
 		promptKeycap.UIBorder = { Color = CYAN_ACCENT, Width = 1.5, Opacity = 0.95 }
 		promptTextLabel.UITextSource = {
-			Text = string.format("PICK UP %s", display),
+			Text = string.format("PICK UP %s%s", display, valText),
 		}
 		promptTextLabel.UITextStyle = { Color = TEXT_PRIMARY }
+		promptPanel.Visible = true
+	elseif localNearBeacon then
+		promptPanel.UIRect = { Size = UIVector.fromPoints(366, 48) }
+		promptTextLabel.UIRect = { Size = UIVector.fromPoints(302, 30) }
+		promptPanel.UIBorder = { Color = CYAN_ACCENT, Width = 1.5, Opacity = 0.85 }
+		promptKeycap.UIBorder = { Color = CYAN_ACCENT, Width = 1.5, Opacity = 0.95 }
+		promptTextLabel.UITextSource = {
+			Text = string.format("IGNITE RESONANCE BEACON (+%d)", TideConfig.BEACON_REWARD_SHARDS),
+		}
+		promptTextLabel.UITextStyle = { Color = CYAN_ACCENT }
+		promptPanel.Visible = true
+	elseif localNearBench then
+		promptPanel.UIRect = { Size = UIVector.fromPoints(294, 48) }
+		promptTextLabel.UIRect = { Size = UIVector.fromPoints(230, 30) }
+		promptPanel.UIBorder = { Color = AMBER_ACCENT, Width = 1.5, Opacity = 0.88 }
+		promptKeycap.UIBorder = { Color = AMBER_ACCENT, Width = 1.5, Opacity = 0.95 }
+		promptTextLabel.UITextSource = { Text = "OPEN UPGRADE BENCH" }
+		promptTextLabel.UITextStyle = { Color = AMBER_ACCENT }
 		promptPanel.Visible = true
 	else
 		promptPanel.Visible = false
 	end
 end
 
--- Local proximity + underwater tint watcher
+-- Local proximity watcher for relics, beacons, upgrade bench, and underwater tint
 local cachedRelics: { Entity } = {}
-local function refreshRelicCache()
-	if #cachedRelics == #TideConfig.RELIC_NAMES then
-		local allAlive = true
-		for _, r in cachedRelics do
-			if not r:IsAlive() then
-				allAlive = false
-				break
+local cachedBeacons: { { name: string, entity: Entity } } = {}
+local cachedBench: Entity? = nil
+
+local function refreshWorldCaches()
+	if #cachedRelics ~= #TideConfig.RELIC_NAMES then
+		table.clear(cachedRelics)
+		for _, name in TideConfig.RELIC_NAMES do
+			local ent = World.FindDescendant(name)
+			if ent then
+				table.insert(cachedRelics, ent)
 			end
 		end
-		if allAlive then
-			return
+	end
+	if #cachedBeacons ~= #TideConfig.BEACON_NAMES then
+		table.clear(cachedBeacons)
+		for _, name in TideConfig.BEACON_NAMES do
+			local ent = World.FindDescendant(name)
+			if ent then
+				table.insert(cachedBeacons, { name = name, entity = ent })
+			end
 		end
 	end
-	table.clear(cachedRelics)
-	for _, name in TideConfig.RELIC_NAMES do
-		local ent = World.FindDescendant(name)
-		if ent then
-			table.insert(cachedRelics, ent)
-		end
+	if not cachedBench or not cachedBench:IsAlive() then
+		cachedBench = World.FindDescendant(TideConfig.UPGRADE_BENCH_NAME)
 	end
 end
 
@@ -636,40 +1045,63 @@ task.spawn(function()
 		local dt = task.wait(0.08)
 		local lp = Players.Local
 		local avatar = lp and lp.Avatar
-		local near = false
+		local nearRelic = false
+		local nearBeacon = false
+		local nearBench = false
 		local underwater = false
 
 		if avatar and avatar:IsAlive() and avatar.Position then
 			local p = avatar.Position
-			-- Head/camera level underwater tint check
 			if (p.Y + 1.4) < currentWaterY then
 				underwater = true
 			end
 
+			refreshWorldCaches()
 			if not serverCarrying then
-				refreshRelicCache()
 				for _, relic in cachedRelics do
 					if relic:IsAlive() and relic.Visible and relic.Position then
 						if distance3(p, relic.Position) <= TideConfig.QUARTZ_CORE.PromptRange then
-							near = true
+							nearRelic = true
 							break
 						end
+					end
+				end
+				if not nearRelic then
+					for _, b in cachedBeacons do
+						if not beaconLitState[b.name] and b.entity:IsAlive() and b.entity.Position then
+							if distance3(p, b.entity.Position) <= TideConfig.BEACON_INTERACT_RANGE then
+								nearBeacon = true
+								break
+							end
+						end
+					end
+				end
+				local bench = cachedBench
+				if not nearRelic and not nearBeacon and bench and bench:IsAlive() and bench.Position then
+					if distance3(p, bench.Position) <= TideConfig.BENCH_INTERACT_RANGE then
+						nearBench = true
 					end
 				end
 			end
 		end
 
-		updatePromptDisplay(near)
+		localNearRelic = nearRelic
+		localNearBeacon = nearBeacon
+		localNearBench = nearBench
 
-		-- Smooth underwater screen tint transition
-		local targetOp = if underwater then 0.28 else 0.0
-		currentUnderwaterOpacity += (targetOp - currentUnderwaterOpacity) * math.clamp(dt * 8.0, 0, 1)
-		if currentUnderwaterOpacity > 0.01 then
-			underwaterOverlay.Visible = true
-			underwaterOverlay.UIPanel = { Color = UNDERWATER_TINT, Opacity = currentUnderwaterOpacity }
-		else
-			underwaterOverlay.Visible = false
+		-- Auto-close bench if player walks away
+		if benchOpen and not nearBench then
+			setBenchOpen(false)
 		end
+
+		updatePromptDisplay()
+
+		-- Native volumetric Pipeline="Water" handles real underwater depth fade & caustics;
+		-- keep the flat 2D cyan overlay disabled so it doesn't muddy volumetric optics.
+		underwaterOverlay.Visible = false
+		currentUnderwaterOpacity = 0.0
+		local _ = underwater
+		local _dt = dt
 	end
 end)
 
@@ -694,12 +1126,47 @@ Net.On(TideConfig.Net.Alert, function(data)
 end)
 
 Net.On(TideConfig.Net.LootState, function(data)
+	profileShards = data.shards
 	shardsValueLabel.UITextSource = { Text = tostring(data.shards) }
 	serverCarrying = data.carrying
 	serverCarryingName = data.carryingName
 	serverNearRelic = data.nearRelic
 	serverNearRelicName = data.nearRelicName
-	updatePromptDisplay(serverNearRelic)
+	serverNearRelicValue = data.nearRelicValue
+	if benchOpen then
+		refreshBenchUI()
+	end
+	updatePromptDisplay()
+end)
+
+Net.On(TideConfig.Net.ProfileSync, function(data)
+	profileShards = data.shards
+	profileExtractions = data.totalExtractions
+	profileLevels.Harness = data.harness
+	profileLevels.Grapple = data.grapple
+	profileLevels.Pulse = data.pulse
+	profileLevels.Lantern = data.lantern
+
+	shardsValueLabel.UITextSource = { Text = tostring(profileShards) }
+	-- Zero-wall onboarding auto-hides after the player's first extraction
+	onboardingPanel.Visible = (profileExtractions < 1)
+
+	if benchOpen then
+		refreshBenchUI()
+	end
+end)
+
+Net.On(TideConfig.Net.ShopResult, function(data)
+	benchFeedbackLabel.UITextSource = { Text = data.message }
+	benchFeedbackLabel.UITextStyle = { Color = if data.ok then EXTRACT_ACCENT else DANGER_ACCENT }
+	if benchOpen then
+		refreshBenchUI()
+	end
+end)
+
+Net.On(TideConfig.Net.BeaconState, function(data)
+	beaconLitState.Beacon_Mid = data.midLit
+	beaconLitState.Beacon_Vault = data.vaultLit
 end)
 
 Net.On(TideConfig.Net.ToolState, function(data)
@@ -735,15 +1202,35 @@ Net.On(TideConfig.Net.ToolState, function(data)
 end)
 
 --------------------------------------------------------------------------------
--- Input Bindings (E = pickup/drop toggle, Q = drop)
+-- Input Bindings ([E] context interact / bench toggle, [Q] drop, [Esc] close UI)
 --------------------------------------------------------------------------------
 Input.Pressed:Connect(function(inputName, isRepeat)
 	if isRepeat or Input.CaptureText then
 		return
 	end
-	if inputName == "E" then
-		print("[GlassTide] Client key pressed: E -> sending Interact(toggle)")
-		Net.Send(TideConfig.Net.Interact, { action = "toggle" })
+	if inputName == "Escape" then
+		if benchOpen then
+			setBenchOpen(false)
+		end
+	elseif inputName == "E" then
+		if benchOpen then
+			setBenchOpen(false)
+		elseif serverCarrying then
+			print("[GlassTide] Client key pressed: E -> sending Interact(toggle)")
+			Net.Send(TideConfig.Net.Interact, { action = "toggle" })
+		elseif localNearRelic or serverNearRelic then
+			print("[GlassTide] Client key pressed: E -> sending Interact(toggle)")
+			Net.Send(TideConfig.Net.Interact, { action = "toggle" })
+		elseif localNearBeacon then
+			print("[GlassTide] Client key pressed: E -> sending Interact(beacon)")
+			Net.Send(TideConfig.Net.Interact, { action = "beacon" })
+		elseif localNearBench then
+			setBenchOpen(true)
+			print("[GlassTide] Upgrade Bench opened")
+		else
+			print("[GlassTide] Client key pressed: E -> sending Interact(toggle)")
+			Net.Send(TideConfig.Net.Interact, { action = "toggle" })
+		end
 	elseif inputName == "Q" then
 		print("[GlassTide] Client key pressed: Q -> sending Interact(drop)")
 		Net.Send(TideConfig.Net.Interact, { action = "drop" })

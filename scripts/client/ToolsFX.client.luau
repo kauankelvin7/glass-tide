@@ -4,6 +4,13 @@
 
 local TideConfig = require("../shared/TideConfig")
 
+local currentGrappleMaxRange = TideConfig.TOOLS.GrappleMaxRange
+
+Net.On(TideConfig.Net.ProfileSync, function(data)
+	local gRange = TideConfig.GetGrappleStats(data.grapple)
+	currentGrappleMaxRange = gRange
+end)
+
 local function getLocalAvatar(): Entity?
 	local lp = Players.Local
 	if not lp or not lp:IsAlive() then
@@ -48,11 +55,11 @@ local function castGrappleRay(): Vector3?
 		dir = av:ToGlobalDirection(Vector3.new(0, 0, -1))
 	end
 
-	local hit = Physics.Raycast(origin, dir, TideConfig.TOOLS.GrappleMaxRange + 14, {
+	local hit = Physics.Raycast(origin, dir, currentGrappleMaxRange + 14, {
 		Exclude = exclude,
 	})
 	if hit and hit.Position then
-		if distance3(av.Position, hit.Position) <= TideConfig.TOOLS.GrappleMaxRange then
+		if distance3(av.Position, hit.Position) <= currentGrappleMaxRange then
 			return hit.Position
 		end
 	end
@@ -60,7 +67,7 @@ local function castGrappleRay(): Vector3?
 	-- Fallback forward ray from character chest height
 	local p = av.Position
 	local fwd = av:ToGlobalDirection(Vector3.new(0, 0, -1))
-	local fwdHit = Physics.Raycast(Vector3.new(p.X, p.Y + 1.6, p.Z), fwd, TideConfig.TOOLS.GrappleMaxRange, {
+	local fwdHit = Physics.Raycast(Vector3.new(p.X, p.Y + 1.6, p.Z), fwd, currentGrappleMaxRange, {
 		Exclude = exclude,
 	})
 	if fwdHit and fwdHit.Position then

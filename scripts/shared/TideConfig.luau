@@ -1,6 +1,6 @@
 --!strict
--- Glass Tide (v0.3) — Shared configuration, cycle math, tools, sentinel tuning, and network messages.
--- Uses strictly native Luduvo Luau/ECS APIs.
+-- Glass Tide (v0.7) — Shared configuration, cycle math, 3 relic tiers (6 relics),
+-- upgrades, beacons, tools, sentinel tuning, and network messages.
 
 local TideConfig = {}
 
@@ -16,6 +16,7 @@ TideConfig.WATER_EBB_START_Y = 20
 TideConfig.WATER_LOW_FLOOR_Y = 1
 TideConfig.WATER_RISING_END_Y = 19
 TideConfig.WATER_SURGE_PEAK_Y = 22
+TideConfig.WATER_HALF_HEIGHT = 22.0 -- GlassTideWater is 44 units tall (center = surfaceY - 22)
 
 -- Submersion rule
 TideConfig.SUBMERGE_TIMEOUT_SECONDS = 3.0
@@ -23,20 +24,55 @@ TideConfig.SUBMERGE_TIMEOUT_SECONDS = 3.0
 -- World landmark names (must match scene entities)
 TideConfig.WATER_ENTITY_NAME = "GlassTideWater"
 TideConfig.DELIVERY_PAD_NAME = "DockDeliveryPad"
+TideConfig.UPGRADE_BENCH_NAME = "DockUpgradeBench"
 TideConfig.SENTINEL_ENTITY_NAME = "CoralSentinel_1"
 TideConfig.DOCK_BELL_NAME = "DockBell"
 TideConfig.DOCK_BELL_LIGHT_NAME = "DockBellLight"
 TideConfig.DOCK_SPAWN_POS = Vector3.new(0, 26.5, -9)
 TideConfig.DELIVERY_PAD_HALF_EXTENTS = Vector3.new(4.5, 4.0, 4.5)
+TideConfig.BENCH_INTERACT_RANGE = 8.0
 TideConfig.SAFE_DOCK_MIN_Y = 23.5
 
--- Relic configuration
+-- Resonance Beacons
+TideConfig.BEACON_NAMES = { "Beacon_Mid", "Beacon_Vault" }
+TideConfig.BEACON_INTERACT_RANGE = 8.0
+TideConfig.BEACON_REWARD_SHARDS = 15
+
+-- 3 Relic Tiers (6 relics total)
+export type RelicSpec = {
+	name: string,
+	tier: "QuartzCore" | "BrassAstrolabe" | "HorologistHeart",
+	displayName: string,
+	value: number,
+	baseSpeedMult: number,
+	carryForwardOffset: number,
+	carryUpOffset: number,
+	halfHeight: number,
+}
+
+local RELIC_SPECS: { RelicSpec } = {
+	{ name = "QuartzCore_1", tier = "QuartzCore", displayName = "QUARTZ CORE", value = 25, baseSpeedMult = 0.72, carryForwardOffset = 2.4, carryUpOffset = 1.2, halfHeight = 1.3 },
+	{ name = "QuartzCore_2", tier = "QuartzCore", displayName = "QUARTZ CORE", value = 25, baseSpeedMult = 0.72, carryForwardOffset = 2.4, carryUpOffset = 1.2, halfHeight = 1.3 },
+	{ name = "QuartzCore_3", tier = "QuartzCore", displayName = "QUARTZ CORE", value = 25, baseSpeedMult = 0.72, carryForwardOffset = 2.4, carryUpOffset = 1.2, halfHeight = 1.3 },
+	{ name = "BrassAstrolabe_1", tier = "BrassAstrolabe", displayName = "BRASS ASTROLABE", value = 40, baseSpeedMult = 0.68, carryForwardOffset = 2.6, carryUpOffset = 1.25, halfHeight = 1.35 },
+	{ name = "BrassAstrolabe_2", tier = "BrassAstrolabe", displayName = "BRASS ASTROLABE", value = 40, baseSpeedMult = 0.68, carryForwardOffset = 2.6, carryUpOffset = 1.25, halfHeight = 1.35 },
+	{ name = "HorologistHeart_1", tier = "HorologistHeart", displayName = "HOROLOGIST HEART", value = 75, baseSpeedMult = 0.62, carryForwardOffset = 2.8, carryUpOffset = 1.35, halfHeight = 1.6 },
+}
+TideConfig.RELIC_SPECS = RELIC_SPECS
+
 TideConfig.RELIC_NAMES = {
 	"QuartzCore_1",
 	"QuartzCore_2",
 	"QuartzCore_3",
-	"QuartzCore_4",
+	"BrassAstrolabe_1",
+	"BrassAstrolabe_2",
+	"HorologistHeart_1",
 }
+
+TideConfig.RELIC_SPEC_MAP = {} :: { [string]: RelicSpec }
+for _, spec in TideConfig.RELIC_SPECS do
+	TideConfig.RELIC_SPEC_MAP[spec.name] = spec
+end
 
 TideConfig.QUARTZ_CORE = {
 	DisplayName = "QUARTZ CORE",
@@ -50,9 +86,9 @@ TideConfig.QUARTZ_CORE = {
 	HalfHeight = 1.3,
 }
 
--- Core Tools configuration
+-- Core Tools base configuration (upgraded live via PlayerData)
 TideConfig.TOOLS = {
-	LanternRange = 22,
+	LanternRange = 20,
 	LanternIntensity = 2.0,
 	PulseCooldown = 8.0,
 	PulseRadius = 16.0,
@@ -63,6 +99,82 @@ TideConfig.TOOLS = {
 	GrappleDuration = 0.45,
 	GrappleHeavyDuration = 0.56,
 }
+
+-- Upgrade definitions (levels 0..3)
+export type UpgradeId = "Harness" | "Grapple" | "Pulse" | "Lantern"
+
+export type UpgradeDef = {
+	id: UpgradeId,
+	name: string,
+	costs: { number },
+	statLabels: { string }, -- index 1 = Lv0, index 4 = Lv3
+}
+
+TideConfig.MAX_UPGRADE_LEVEL = 3
+
+TideConfig.UPGRADE_ORDER = { "Harness", "Grapple", "Pulse", "Lantern" }
+
+TideConfig.UPGRADES = {
+	Harness = {
+		id = "Harness" :: UpgradeId,
+		name = "REINFORCED HARNESS",
+		costs = { 40, 90, 160 },
+		statLabels = { "72% SPD", "80% SPD", "88% SPD", "95% SPD" },
+	},
+	Grapple = {
+		id = "Grapple" :: UpgradeId,
+		name = "BRASS GRAPPLE COIL",
+		costs = { 50, 110, 190 },
+		statLabels = { "32u / 6.0s", "40u / 5.0s", "48u / 4.2s", "56u / 3.5s" },
+	},
+	Pulse = {
+		id = "Pulse" :: UpgradeId,
+		name = "RESONANCE CAPACITOR",
+		costs = { 45, 100, 175 },
+		statLabels = { "3.5s / 8.0s", "4.5s / 7.0s", "5.5s / 6.0s", "6.5s / 5.0s" },
+	},
+	Lantern = {
+		id = "Lantern" :: UpgradeId,
+		name = "KEEPER'S LANTERN LENS",
+		costs = { 35, 80, 140 },
+		statLabels = { "20u / +6 AGGRO", "26u / +4.5 AGGRO", "32u / +3 AGGRO", "38u / +1.5 AGGRO" },
+	},
+}
+
+local HARNESS_SPEEDS = { 0.72, 0.80, 0.88, 0.95 }
+local GRAPPLE_RANGES = { 32, 40, 48, 56 }
+local GRAPPLE_COOLDOWNS = { 6.0, 5.0, 4.2, 3.5 }
+local PULSE_STUNS = { 3.5, 4.5, 5.5, 6.5 }
+local PULSE_COOLDOWNS = { 8.0, 7.0, 6.0, 5.0 }
+local LANTERN_RANGES = { 20, 26, 32, 38 }
+local LANTERN_AGGRO_BONUSES = { 6.0, 4.5, 3.0, 1.5 }
+
+local function clampLv(level: number): number
+	return math.clamp(math.floor(level), 0, TideConfig.MAX_UPGRADE_LEVEL) + 1
+end
+
+-- Returns effective carry speed multiplier combining relic base weight and Harness upgrade level
+function TideConfig.GetHarnessSpeed(harnessLevel: number, baseRelicMult: number?): number
+	local base = baseRelicMult or 0.72
+	local harnessTarget = HARNESS_SPEEDS[clampLv(harnessLevel)]
+	local bonus = harnessTarget - 0.72
+	return math.clamp(base + bonus, 0.50, 0.98)
+end
+
+function TideConfig.GetGrappleStats(grappleLevel: number): (number, number)
+	local idx = clampLv(grappleLevel)
+	return GRAPPLE_RANGES[idx], GRAPPLE_COOLDOWNS[idx]
+end
+
+function TideConfig.GetPulseStats(pulseLevel: number): (number, number)
+	local idx = clampLv(pulseLevel)
+	return PULSE_STUNS[idx], PULSE_COOLDOWNS[idx]
+end
+
+function TideConfig.GetLanternStats(lanternLevel: number): (number, number)
+	local idx = clampLv(lanternLevel)
+	return LANTERN_RANGES[idx], LANTERN_AGGRO_BONUSES[idx]
+end
 
 -- Coral Sentinel configuration
 TideConfig.SENTINEL = {
@@ -106,7 +218,7 @@ TideConfig.Net = {
 	}),
 	Alert = Net.ToClients("GlassTide_Alert", {
 		text = "",
-		kind = "info", -- "info" | "bell1" | "bell3" | "extract" | "danger"
+		kind = "info",
 	}),
 	LootState = Net.ToClients("GlassTide_LootState", {
 		shards = 0,
@@ -114,9 +226,10 @@ TideConfig.Net = {
 		carryingName = "",
 		nearRelic = false,
 		nearRelicName = "",
+		nearRelicValue = 0,
 	}),
 	Interact = Net.ToServer("GlassTide_Interact", {
-		action = "toggle", -- "toggle" (E) | "drop" (Q)
+		action = "toggle", -- "toggle" (E) | "drop" (Q) | "beacon"
 	}),
 	ToolAction = Net.ToServer("GlassTide_ToolAction", {
 		tool = "lantern", -- "lantern" (F) | "pulse" (R) | "grapple" (G)
@@ -148,6 +261,27 @@ TideConfig.Net = {
 	BellStrike = Net.ToClients("GlassTide_BellStrike", {
 		bell = 1,
 	}),
+	ProfileSync = Net.ToClients("GlassTide_ProfileSync", {
+		shards = 0,
+		totalExtractions = 0,
+		beaconsLit = 0,
+		harness = 0,
+		grapple = 0,
+		pulse = 0,
+		lantern = 0,
+	}),
+	ShopRequest = Net.ToServer("GlassTide_ShopRequest", {
+		upgradeId = "",
+	}),
+	ShopResult = Net.ToClients("GlassTide_ShopResult", {
+		ok = false,
+		upgradeId = "",
+		message = "",
+	}),
+	BeaconState = Net.ToClients("GlassTide_BeaconState", {
+		midLit = false,
+		vaultLit = false,
+	}),
 }
 
 function TideConfig.GetCycleDuration(): number
@@ -166,7 +300,6 @@ local function smoothStep(t: number): number
 	return x * x * (3 - 2 * x)
 end
 
--- Samples current phase id, display label, water Y height, and seconds remaining in current phase.
 function TideConfig.SampleCycle(elapsed: number): (TidePhaseId, string, number, number)
 	local duration = TideConfig.GetCycleDuration()
 	local wrapped = elapsed % duration
