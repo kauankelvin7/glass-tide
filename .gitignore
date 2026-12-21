@@ -1,0 +1,6 @@
+.backups/
+*.autosave
+*.tmp
+.DS_Store
+Thumbs.db
+.agents/logs/
