@@ -1,6 +1,31 @@
 {
 	"name":	"GlassTide",
-	"next_row":	"0000000000000001",
+	"next_row":	"0000000000000006",
 	"assets":	{
+		"2400000000000001":	{
+			"type":	"script",
+			"path":	"scripts/autorun/TideController.server.luau",
+			"checksum":	"fnv1a:dfa05d5f1838df7a"
+		},
+		"2400000000000002":	{
+			"type":	"script",
+			"path":	"scripts/client/TideHUD.client.luau",
+			"checksum":	"fnv1a:66919a2c68328a9e"
+		},
+		"2400000000000003":	{
+			"type":	"script",
+			"path":	"scripts/shared/TideConfig.luau",
+			"checksum":	"fnv1a:cf5609036cd28ab2"
+		},
+		"2400000000000004":	{
+			"type":	"script",
+			"path":	"scripts/systems/LootCarry.server.luau",
+			"checksum":	"fnv1a:d4496bc491497e37"
+		},
+		"2400000000000005":	{
+			"type":	"script",
+			"path":	"scripts/autorun/GlassTideHUD.client.luau",
+			"checksum":	"fnv1a:cc850a395541526f"
+		}
 	}
 }
