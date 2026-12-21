@@ -1,5 +1,5 @@
 --!strict
--- Glass Tide (v0.1) — Shared configuration, cycle math, and network messages.
+-- Glass Tide (v0.3) — Shared configuration, cycle math, tools, sentinel tuning, and network messages.
 -- Uses strictly native Luduvo Luau/ECS APIs.
 
 local TideConfig = {}
@@ -23,8 +23,12 @@ TideConfig.SUBMERGE_TIMEOUT_SECONDS = 3.0
 -- World landmark names (must match scene entities)
 TideConfig.WATER_ENTITY_NAME = "GlassTideWater"
 TideConfig.DELIVERY_PAD_NAME = "DockDeliveryPad"
-TideConfig.DOCK_SPAWN_POS = Vector3.new(0, 26.5, 0)
+TideConfig.SENTINEL_ENTITY_NAME = "CoralSentinel_1"
+TideConfig.DOCK_BELL_NAME = "DockBell"
+TideConfig.DOCK_BELL_LIGHT_NAME = "DockBellLight"
+TideConfig.DOCK_SPAWN_POS = Vector3.new(0, 26.5, -9)
 TideConfig.DELIVERY_PAD_HALF_EXTENTS = Vector3.new(4.5, 4.0, 4.5)
+TideConfig.SAFE_DOCK_MIN_Y = 23.5
 
 -- Relic configuration
 TideConfig.RELIC_NAMES = {
@@ -44,6 +48,34 @@ TideConfig.QUARTZ_CORE = {
 	CarryUpOffset = 1.35,
 	DropDistance = 3.0,
 	HalfHeight = 1.3,
+}
+
+-- Core Tools configuration
+TideConfig.TOOLS = {
+	LanternRange = 22,
+	LanternIntensity = 2.0,
+	PulseCooldown = 8.0,
+	PulseRadius = 16.0,
+	PulseDuration = 0.6,
+	PulseStunDuration = 3.5,
+	GrappleCooldown = 6.0,
+	GrappleMaxRange = 32.0,
+	GrappleDuration = 0.45,
+	GrappleHeavyDuration = 0.56,
+}
+
+-- Coral Sentinel configuration
+TideConfig.SENTINEL = {
+	PatrolSpeed = 7.2,
+	ChaseSpeed = 11.4,
+	SurgeChaseSpeed = 13.6,
+	DetectRadius = 20.0,
+	LanternDetectRadius = 26.0,
+	LoseTargetRadius = 34.0,
+	StrikeRadius = 3.5,
+	StrikeGraceCooldown = 3.5,
+	KnockbackDistance = 11.0,
+	HoverOffset = 4.2,
 }
 
 -- Phase definitions (proportional to cycle duration)
@@ -86,6 +118,36 @@ TideConfig.Net = {
 	Interact = Net.ToServer("GlassTide_Interact", {
 		action = "toggle", -- "toggle" (E) | "drop" (Q)
 	}),
+	ToolAction = Net.ToServer("GlassTide_ToolAction", {
+		tool = "lantern", -- "lantern" (F) | "pulse" (R) | "grapple" (G)
+		hitX = 0,
+		hitY = 0,
+		hitZ = 0,
+		hasHit = false,
+	}),
+	ToolState = Net.ToClients("GlassTide_ToolState", {
+		lanternOn = false,
+		pulseCooldown = 0,
+		grappleCooldown = 0,
+	}),
+	PulseFX = Net.ToClients("GlassTide_PulseFX", {
+		originX = 0,
+		originY = 0,
+		originZ = 0,
+		radius = 16,
+	}),
+	GrappleFX = Net.ToClients("GlassTide_GrappleFX", {
+		fromX = 0,
+		fromY = 0,
+		fromZ = 0,
+		toX = 0,
+		toY = 0,
+		toZ = 0,
+		duration = 0.45,
+	}),
+	BellStrike = Net.ToClients("GlassTide_BellStrike", {
+		bell = 1,
+	}),
 }
 
 function TideConfig.GetCycleDuration(): number
@@ -99,7 +161,6 @@ local function lerp(a: number, b: number, t: number): number
 	return a + (b - a) * clamped
 end
 
--- Smooth easing for natural water motion
 local function smoothStep(t: number): number
 	local x = math.clamp(t, 0, 1)
 	return x * x * (3 - 2 * x)

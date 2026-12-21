@@ -1,6 +1,6 @@
 --!strict
--- Glass Tide (v0.1) — Server-authoritative relic pickup, carry penalty, drop, delivery & respawn.
--- Uses player.Avatar (the live Character entity), NOT the Player session entity.
+-- Glass Tide (v0.3) — Server-authoritative relic pickup, carry penalty, hover/bob animation,
+-- drop, delivery & respawn. Uses player.Avatar (live Character entity).
 
 local TideConfig = require("../shared/TideConfig")
 
@@ -11,6 +11,8 @@ type RelicRecord = {
 	entity: Entity,
 	spawnPos: Vector3,
 	spawnRot: Rotation,
+	restPos: Vector3,
+	phaseOffset: number,
 	carrier: Entity?,
 	delivered: boolean,
 }
@@ -32,7 +34,6 @@ local function getCharacterEntity(player: Entity): Entity?
 	if avatar and avatar:IsAlive() and avatar.Position ~= nil then
 		return avatar
 	end
-	-- Fallback only if a character entity itself is ever passed directly
 	if player.Character ~= nil and player.Position ~= nil then
 		return player
 	end
@@ -84,7 +85,7 @@ end
 
 local function registerRelics()
 	local found = 0
-	for _, name in TideConfig.RELIC_NAMES do
+	for i, name in TideConfig.RELIC_NAMES do
 		local ent = World.FindDescendant(name)
 		if ent and ent.Position then
 			relics[name] = {
@@ -92,6 +93,8 @@ local function registerRelics()
 				entity = ent,
 				spawnPos = ent.Position,
 				spawnRot = ent.Rotation or Rotation.Identity,
+				restPos = ent.Position,
+				phaseOffset = i * 1.57,
 				carrier = nil,
 				delivered = false,
 			}
@@ -141,7 +144,6 @@ local function computeDropPosition(char: Entity, relicEntity: Entity): Vector3
 		p.Z + fwd.Z * TideConfig.QUARTZ_CORE.DropDistance
 	)
 
-	-- Raycast down to snap relic cleanly on top of the floor below the drop point
 	local hit = Physics.Raycast(dropXZ, Vector3.new(0, -1, 0), 14.0, {
 		Exclude = { char, relicEntity },
 	})
@@ -149,7 +151,6 @@ local function computeDropPosition(char: Entity, relicEntity: Entity): Vector3
 		return Vector3.new(hit.Position.X, hit.Position.Y + TideConfig.QUARTZ_CORE.HalfHeight, hit.Position.Z)
 	end
 
-	-- Fallback slightly above player feet if raycast hits nothing
 	return Vector3.new(dropXZ.X, p.Y - 0.5, dropXZ.Z)
 end
 
@@ -194,6 +195,10 @@ local function sendLootState(player: Entity, force: boolean?)
 	})
 end
 
+function LootCarry.IsCarrying(player: Entity): boolean
+	return carryingByPlayer[player] ~= nil
+end
+
 function LootCarry.DropRelic(player: Entity, dropPos: Vector3?): boolean
 	local relicName = carryingByPlayer[player]
 	if not relicName then
@@ -216,8 +221,9 @@ function LootCarry.DropRelic(player: Entity, dropPos: Vector3?): boolean
 				finalPos = rec.spawnPos
 			end
 		end
+		rec.restPos = finalPos
 		rec.entity.Anchored = true
-		rec.entity.Trigger = false -- restore normal solid state
+		rec.entity.Trigger = false
 		rec.entity.Rotation = rec.spawnRot
 		rec.entity.Position = finalPos
 		rec.entity.Visible = true
@@ -256,7 +262,6 @@ local function tryPickup(player: Entity): boolean
 
 	nearest.carrier = player
 	carryingByPlayer[player] = nearest.name
-	-- Disable collision while carried so the relic never blocks or flings the player
 	nearest.entity.Anchored = true
 	nearest.entity.Trigger = true
 	nearest.entity.Visible = true
@@ -311,6 +316,7 @@ function LootCarry.RespawnAllRelics()
 	for _, rec in relics do
 		rec.carrier = nil
 		rec.delivered = false
+		rec.restPos = rec.spawnPos
 		if rec.entity:IsAlive() then
 			rec.entity.Anchored = true
 			rec.entity.Trigger = false
@@ -357,10 +363,22 @@ function LootCarry.Init()
 	end)
 
 	task.spawn(function()
+		local elapsed = 0
 		while true do
 			local dt = task.wait(0.05)
 			if dt <= 0 then
 				continue
+			end
+			elapsed += dt
+
+			-- Gentle hover/bob & slow rotation on uncarried relics so they feel alive
+			for _, rec in relics do
+				if not rec.delivered and rec.carrier == nil and rec.entity:IsAlive() then
+					local bobY = math.sin(elapsed * 2.1 + rec.phaseOffset) * 0.32
+					local yawDeg = (elapsed * 28 + rec.phaseOffset * 57) % 360
+					rec.entity.Position = Vector3.new(rec.restPos.X, rec.restPos.Y + bobY, rec.restPos.Z)
+					rec.entity.Rotation = Rotation.fromEuler(Vector3.new(14, yawDeg, 14))
+				end
 			end
 
 			-- Update carried relics clearly in front of / above carrier & check delivery pad
@@ -398,7 +416,6 @@ function LootCarry.Init()
 	end)
 end
 
--- Auto-start if executed directly as a server script
 LootCarry.Init()
 
 return LootCarry

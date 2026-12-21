@@ -1,7 +1,8 @@
 --!strict
--- Glass Tide (v0.1) — Polished Client HUD (English only).
+-- Glass Tide (v0.3) — Polished Client HUD (English only).
 -- Deep obsidian panels (#0D1014), cyan/amber accents (#38D9C8 / #F5B041),
--- crisp hierarchy, smooth toast fades, and contextual [E] keycap prompt.
+-- Top-Center Tide Bar, Alert Toast, Bottom-Left Shards, Bottom-Center [E] Prompt,
+-- Bottom-Right Tool Bar ([F] Lantern, [R] Pulse, [G] Grapple), and Underwater Screen Tint.
 -- Note: UIVector.new uses (scaleX, scaleY, pointsX, pointsY).
 
 local TideConfig = require("../shared/TideConfig")
@@ -17,6 +18,7 @@ local EXTRACT_ACCENT = Color.fromRGB(72, 229, 181, 1)    -- #48E5B5
 local TEXT_PRIMARY = Color.fromRGB(242, 245, 249, 1)     -- #F2F5F9
 local TEXT_SECONDARY = Color.fromRGB(200, 210, 223, 1)   -- #C8D2DF
 local TEXT_MUTED = Color.fromRGB(143, 160, 181, 1)       -- #8FA0B5
+local UNDERWATER_TINT = Color.fromRGB(16, 114, 128, 1)   -- coastal glass-water tint
 
 local function formatTime(seconds: number): string
 	local s = math.max(0, math.floor(seconds + 0.5))
@@ -69,6 +71,22 @@ local hudRoot = World.Spawn({
 })
 
 --------------------------------------------------------------------------------
+-- 0. Underwater Immersion Tint Overlay (full-screen translucent turquoise wash)
+--------------------------------------------------------------------------------
+local underwaterOverlay = World.Spawn({
+	Name = "UnderwaterTintOverlay",
+	Parent = hudRoot,
+	Visible = false,
+	UIRect = {
+		Position = UIVector.fromScale(0, 0),
+		Size = UIVector.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0, 0),
+	},
+	UIPanel = { Color = UNDERWATER_TINT, Opacity = 0.0 },
+	UIOrder = { ZIndex = 5 },
+})
+
+--------------------------------------------------------------------------------
 -- 1. Top-Center Tide Bar (Pill layout: Phase | Countdown | Water Level)
 --------------------------------------------------------------------------------
 local topPanel = World.Spawn({
@@ -85,7 +103,6 @@ local topPanel = World.Spawn({
 	UIOrder = { ZIndex = 21 },
 })
 
--- Subtle glowing top accent strip
 local topAccentBar = World.Spawn({
 	Name = "TopAccentStrip",
 	Parent = topPanel,
@@ -250,7 +267,7 @@ local bottomPanel = World.Spawn({
 	UIOrder = { ZIndex = 21 },
 })
 
-local bottomAccent = World.Spawn({
+World.Spawn({
 	Name = "StatusAccentBar",
 	Parent = bottomPanel,
 	UIRect = {
@@ -376,13 +393,145 @@ local promptTextLabel = World.Spawn({
 })
 
 --------------------------------------------------------------------------------
--- State & Toast Fade Logic
+-- 5. Bottom-Right Tool Bar ([F] LANTERN | [R] PULSE | [G] GRAPPLE)
+--------------------------------------------------------------------------------
+local toolBarPanel = World.Spawn({
+	Name = "ToolBarPanel",
+	Parent = hudRoot,
+	UIRect = {
+		Position = UIVector.new(1, 1, -20, -96),
+		Size = UIVector.fromPoints(356, 74),
+		AnchorPoint = Vector2.new(1, 1),
+	},
+	UIPanel = { Color = OBSIDIAN_BG, Opacity = 0.84 },
+	UIBorder = { Color = CYAN_ACCENT, Width = 1.5, Opacity = 0.65 },
+	UICornerRadii = { Radii = Insets.all(8) },
+	UIOrder = { ZIndex = 21 },
+})
+
+local function createToolSlot(name: string, keyChar: string, title: string, initialStatus: string, offsetX: number)
+	local slot = World.Spawn({
+		Name = name,
+		Parent = toolBarPanel,
+		UIRect = {
+			Position = UIVector.new(0, 0, offsetX, 0),
+			Size = UIVector.fromPoints(112, 74),
+			AnchorPoint = Vector2.new(0, 0),
+		},
+		UIOrder = { ZIndex = 22 },
+	})
+
+	local keycap = World.Spawn({
+		Name = name .. "_Keycap",
+		Parent = slot,
+		UIRect = {
+			Position = UIVector.new(0, 0, 12, 12),
+			Size = UIVector.fromPoints(24, 22),
+			AnchorPoint = Vector2.new(0, 0),
+		},
+		UIPanel = { Color = KEYCAP_BG, Opacity = 0.96 },
+		UIBorder = { Color = CYAN_ACCENT, Width = 1.2, Opacity = 0.85 },
+		UICornerRadii = { Radii = Insets.all(4) },
+		UIOrder = { ZIndex = 23 },
+	})
+
+	World.Spawn({
+		Name = name .. "_KeyText",
+		Parent = keycap,
+		UIRect = {
+			Position = UIVector.fromScale(0.5, 0.5),
+			Size = UIVector.fromPoints(20, 20),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+		},
+		UITextSource = { Text = keyChar },
+		UITextStyle = {
+			FontFamily = "Montserrat",
+			FontWeight = 800,
+			Size = 13,
+			Color = TEXT_PRIMARY,
+			HAlign = "Center",
+			VAlign = "Center",
+			NoTranslate = true,
+		},
+	})
+
+	World.Spawn({
+		Name = name .. "_Title",
+		Parent = slot,
+		UIRect = {
+			Position = UIVector.new(0, 0, 42, 13),
+			Size = UIVector.fromPoints(66, 20),
+			AnchorPoint = Vector2.new(0, 0),
+		},
+		UITextSource = { Text = title },
+		UITextStyle = {
+			FontFamily = "Montserrat",
+			FontWeight = 700,
+			Size = 13,
+			Color = TEXT_SECONDARY,
+			HAlign = "Left",
+			VAlign = "Center",
+			NoTranslate = true,
+		},
+	})
+
+	local statusLbl = World.Spawn({
+		Name = name .. "_Status",
+		Parent = slot,
+		UIRect = {
+			Position = UIVector.new(0, 0, 12, 42),
+			Size = UIVector.fromPoints(92, 22),
+			AnchorPoint = Vector2.new(0, 0),
+		},
+		UITextSource = { Text = initialStatus },
+		UITextStyle = {
+			FontFamily = "RobotoMono",
+			FontWeight = 700,
+			Size = 14,
+			Color = if initialStatus == "OFF" then TEXT_MUTED else CYAN_ACCENT,
+			HAlign = "Left",
+			VAlign = "Center",
+			NoTranslate = true,
+		},
+	})
+
+	return keycap, statusLbl
+end
+
+local lanternKeycap, lanternStatus = createToolSlot("LanternSlot", "F", "LANTERN", "OFF", 4)
+World.Spawn({
+	Name = "ToolDivider1",
+	Parent = toolBarPanel,
+	UIRect = {
+		Position = UIVector.new(0, 0.5, 118, 0),
+		Size = UIVector.fromPoints(1, 44),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+	},
+	UIPanel = { Color = DIVIDER_COL, Opacity = 0.9 },
+})
+local pulseKeycap, pulseStatus = createToolSlot("PulseSlot", "R", "PULSE", "READY", 122)
+World.Spawn({
+	Name = "ToolDivider2",
+	Parent = toolBarPanel,
+	UIRect = {
+		Position = UIVector.new(0, 0.5, 236, 0),
+		Size = UIVector.fromPoints(1, 44),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+	},
+	UIPanel = { Color = DIVIDER_COL, Opacity = 0.9 },
+})
+local grappleKeycap, grappleStatus = createToolSlot("GrappleSlot", "G", "GRAPPLE", "READY", 240)
+
+--------------------------------------------------------------------------------
+-- State, Toast Fade & Underwater Immersion
 --------------------------------------------------------------------------------
 local activeToastId = 0
 local serverCarrying = false
 local serverCarryingName = ""
 local serverNearRelic = false
 local serverNearRelicName = ""
+local currentWaterY = 20.0
+local currentUnderwaterOpacity = 0.0
 
 local function showToast(text: string, kind: string)
 	activeToastId += 1
@@ -397,7 +546,6 @@ local function showToast(text: string, kind: string)
 	toastPanel.Visible = true
 
 	task.spawn(function()
-		-- Smooth fade in (0.2s)
 		local fadeIn = 0
 		while fadeIn < 0.2 do
 			if activeToastId ~= myId or not toastPanel:IsAlive() then
@@ -408,7 +556,6 @@ local function showToast(text: string, kind: string)
 		end
 		toastPanel.UIGroupOpacity = 1
 
-		-- Hold visible (3.6s)
 		local held = 0
 		while held < 3.6 do
 			if activeToastId ~= myId or not toastPanel:IsAlive() then
@@ -417,7 +564,6 @@ local function showToast(text: string, kind: string)
 			held += task.wait(0.05)
 		end
 
-		-- Smooth fade out (0.45s)
 		local fadeOut = 0
 		while fadeOut < 0.45 do
 			if activeToastId ~= myId or not toastPanel:IsAlive() then
@@ -461,7 +607,7 @@ local function updatePromptDisplay(localNear: boolean)
 	end
 end
 
--- Local proximity watcher for instant contextual prompt feedback
+-- Local proximity + underwater tint watcher
 local cachedRelics: { Entity } = {}
 local function refreshRelicCache()
 	if #cachedRelics == #TideConfig.RELIC_NAMES then
@@ -487,23 +633,43 @@ end
 
 task.spawn(function()
 	while true do
-		task.wait(0.1)
+		local dt = task.wait(0.08)
 		local lp = Players.Local
 		local avatar = lp and lp.Avatar
 		local near = false
-		if not serverCarrying and avatar and avatar:IsAlive() and avatar.Position then
-			refreshRelicCache()
+		local underwater = false
+
+		if avatar and avatar:IsAlive() and avatar.Position then
 			local p = avatar.Position
-			for _, relic in cachedRelics do
-				if relic:IsAlive() and relic.Visible and relic.Position then
-					if distance3(p, relic.Position) <= TideConfig.QUARTZ_CORE.PromptRange then
-						near = true
-						break
+			-- Head/camera level underwater tint check
+			if (p.Y + 1.4) < currentWaterY then
+				underwater = true
+			end
+
+			if not serverCarrying then
+				refreshRelicCache()
+				for _, relic in cachedRelics do
+					if relic:IsAlive() and relic.Visible and relic.Position then
+						if distance3(p, relic.Position) <= TideConfig.QUARTZ_CORE.PromptRange then
+							near = true
+							break
+						end
 					end
 				end
 			end
 		end
+
 		updatePromptDisplay(near)
+
+		-- Smooth underwater screen tint transition
+		local targetOp = if underwater then 0.28 else 0.0
+		currentUnderwaterOpacity += (targetOp - currentUnderwaterOpacity) * math.clamp(dt * 8.0, 0, 1)
+		if currentUnderwaterOpacity > 0.01 then
+			underwaterOverlay.Visible = true
+			underwaterOverlay.UIPanel = { Color = UNDERWATER_TINT, Opacity = currentUnderwaterOpacity }
+		else
+			underwaterOverlay.Visible = false
+		end
 	end
 end)
 
@@ -511,6 +677,7 @@ end)
 -- Network Listeners
 --------------------------------------------------------------------------------
 Net.On(TideConfig.Net.TideState, function(data)
+	currentWaterY = data.waterY
 	local col = phaseColor(data.phase)
 	phaseLabel.UITextSource = { Text = data.label }
 	phaseLabel.UITextStyle = { Color = col }
@@ -535,11 +702,43 @@ Net.On(TideConfig.Net.LootState, function(data)
 	updatePromptDisplay(serverNearRelic)
 end)
 
+Net.On(TideConfig.Net.ToolState, function(data)
+	if data.lanternOn then
+		lanternStatus.UITextSource = { Text = "ON" }
+		lanternStatus.UITextStyle = { Color = CYAN_ACCENT }
+		lanternKeycap.UIBorder = { Color = CYAN_ACCENT, Width = 1.5, Opacity = 1.0 }
+	else
+		lanternStatus.UITextSource = { Text = "OFF" }
+		lanternStatus.UITextStyle = { Color = TEXT_MUTED }
+		lanternKeycap.UIBorder = { Color = DIVIDER_COL, Width = 1.2, Opacity = 0.9 }
+	end
+
+	if data.pulseCooldown > 0.05 then
+		pulseStatus.UITextSource = { Text = string.format("%.1fs", data.pulseCooldown) }
+		pulseStatus.UITextStyle = { Color = AMBER_ACCENT }
+		pulseKeycap.UIBorder = { Color = AMBER_ACCENT, Width = 1.2, Opacity = 0.9 }
+	else
+		pulseStatus.UITextSource = { Text = "READY" }
+		pulseStatus.UITextStyle = { Color = CYAN_ACCENT }
+		pulseKeycap.UIBorder = { Color = CYAN_ACCENT, Width = 1.2, Opacity = 0.85 }
+	end
+
+	if data.grappleCooldown > 0.05 then
+		grappleStatus.UITextSource = { Text = string.format("%.1fs", data.grappleCooldown) }
+		grappleStatus.UITextStyle = { Color = AMBER_ACCENT }
+		grappleKeycap.UIBorder = { Color = AMBER_ACCENT, Width = 1.2, Opacity = 0.9 }
+	else
+		grappleStatus.UITextSource = { Text = "READY" }
+		grappleStatus.UITextStyle = { Color = CYAN_ACCENT }
+		grappleKeycap.UIBorder = { Color = CYAN_ACCENT, Width = 1.2, Opacity = 0.85 }
+	end
+end)
+
 --------------------------------------------------------------------------------
 -- Input Bindings (E = pickup/drop toggle, Q = drop)
 --------------------------------------------------------------------------------
-Input.Pressed:Connect(function(inputName, _isRepeat)
-	if Input.CaptureText then
+Input.Pressed:Connect(function(inputName, isRepeat)
+	if isRepeat or Input.CaptureText then
 		return
 	end
 	if inputName == "E" then

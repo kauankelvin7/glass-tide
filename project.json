@@ -1,6 +1,6 @@
 {
 	"name":	"GlassTide",
-	"next_row":	"0000000000000006",
+	"next_row":	"000000000000000b",
 	"assets":	{
 		"2400000000000001":	{
 			"type":	"script",
@@ -26,6 +26,26 @@
 			"type":	"script",
 			"path":	"scripts/autorun/GlassTideHUD.client.luau",
 			"checksum":	"fnv1a:cc850a395541526f"
+		},
+		"2400000000000006":	{
+			"type":	"script",
+			"path":	"scripts/client/ToolsFX.client.luau",
+			"checksum":	"fnv1a:337d52f67a14fd4f"
+		},
+		"2400000000000008":	{
+			"type":	"script",
+			"path":	"scripts/systems/SentinelAI.server.luau",
+			"checksum":	"fnv1a:211d18c4d05df96f"
+		},
+		"2400000000000009":	{
+			"type":	"script",
+			"path":	"scripts/systems/Tools.server.luau",
+			"checksum":	"fnv1a:bedf6a47793822f1"
+		},
+		"240000000000000a":	{
+			"type":	"script",
+			"path":	"scripts/systems/VitreousMaterials.server.luau",
+			"checksum":	"fnv1a:9e22a794d0b28bbd"
 		}
 	}
 }

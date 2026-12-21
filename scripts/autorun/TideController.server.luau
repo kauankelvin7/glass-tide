@@ -1,9 +1,55 @@
 --!strict
--- Glass Tide (v0.1) — Server-authoritative tide cycle clock, water height interpolation,
--- bell phase transitions, and submersion hazard check.
+-- Glass Tide (v0.3) — Server-authoritative tide cycle clock, Vitreous Twilight atmosphere,
+-- water height interpolation, bell phase transitions, submersion check, and Phase 2 system startup.
 
 local TideConfig = require("../shared/TideConfig")
+local VitreousMaterials = require("../systems/VitreousMaterials.server")
 local LootCarry = require("../systems/LootCarry.server")
+local SentinelAI = require("../systems/SentinelAI.server")
+local Tools = require("../systems/Tools.server")
+
+-- Configure Vitreous Twilight coastal lighting (calibrated EV100 exposure, zero whiteout)
+World.Sun = {
+	Azimuth = 218,
+	Elevation = 16,
+	Tint = Color.new(1.0, 0.82, 0.62),
+	Intensity = 1.05,
+}
+World.Ambient = {
+	Source = "Color",
+	Tint = Color.new(0.20, 0.30, 0.40),
+	Contribution = 0.55,
+	Intensity = 0.72,
+}
+World.Fog = {
+	Color = Color.new(0.06, 0.11, 0.16),
+	Mode = "Linear",
+	Start = 75,
+	End = 280,
+	Density = 0.0,
+}
+World.Clouds = {
+	Coverage = 0.48,
+	Density = 0.55,
+	Color = Color.new(0.45, 0.52, 0.62),
+	BottomDarkening = 0.55,
+	ShadowStrength = 0.45,
+}
+World.Exposure = {
+	MinEV = 1.5,
+	MaxEV = 14.0,
+}
+World.Flare = {
+	Intensity = 0.0,
+	Scale = 1.0,
+	Tint = Color.new(1.0, 0.85, 0.65),
+	Ghost = 0.0,
+	Rays = 0.0,
+}
+
+VitreousMaterials.ApplyArenaMaterials()
+SentinelAI.Init()
+Tools.Init()
 
 local waterEntity: Entity? = World.FindDescendant(TideConfig.WATER_ENTITY_NAME)
 if not waterEntity then
@@ -17,6 +63,9 @@ if waterEntity and waterEntity.Position then
 	waterBaseZ = waterEntity.Position.Z
 end
 
+local dockBellLight: Entity? = World.FindDescendant(TideConfig.DOCK_BELL_LIGHT_NAME)
+local dockBell: Entity? = World.FindDescendant(TideConfig.DOCK_BELL_NAME)
+
 local cycleElapsed = 0
 local lastPhase: TideConfig.TidePhaseId? = nil
 local submergedSeconds: { [Entity]: number } = {}
@@ -29,9 +78,36 @@ local function broadcastAlert(text: string, kind: string)
 	})
 end
 
+local function flashDockBell(bellNumber: number)
+	Net.SendAll(TideConfig.Net.BellStrike, { bell = bellNumber })
+	task.spawn(function()
+		for _ = 1, 3 do
+			local light = dockBellLight
+			local bell = dockBell
+			if light and light:IsAlive() then
+				light.Light = { LightColor = Color.fromRGB(255, 178, 52), Intensity = 4.2, Range = 30 }
+			end
+			if bell and bell:IsAlive() then
+				bell.Color = Color.fromRGB(255, 200, 74)
+			end
+			task.wait(0.32)
+			local light2 = dockBellLight
+			local bell2 = dockBell
+			if light2 and light2:IsAlive() then
+				light2.Light = { LightColor = Color.fromRGB(250, 178, 64), Intensity = 1.6, Range = 24 }
+			end
+			if bell2 and bell2:IsAlive() then
+				bell2.Color = Color.fromRGB(214, 158, 62)
+			end
+			task.wait(0.24)
+		end
+	end)
+end
+
 local function onPhaseChanged(newPhase: TideConfig.TidePhaseId)
+	SentinelAI.SetTidePhase(newPhase)
+
 	if newPhase == "EBB" then
-		-- Respawn delivered/lost Quartz Cores at the start of each new cycle
 		if lastPhase ~= nil then
 			LootCarry.RespawnAllRelics()
 		end
@@ -40,8 +116,10 @@ local function onPhaseChanged(newPhase: TideConfig.TidePhaseId)
 		broadcastAlert("LOW FLOOR — VAULTS EXPOSED", "info")
 	elseif newPhase == "RISING_TIDE" then
 		broadcastAlert("1ST BELL — THE GLASS TIDE IS RISING", "bell1")
+		flashDockBell(1)
 	elseif newPhase == "GLASS_SURGE" then
 		broadcastAlert("3RD BELL — GLASS SURGE! RETURN TO DOCK", "bell3")
+		flashDockBell(3)
 	end
 end
 
@@ -96,7 +174,6 @@ task.spawn(function()
 
 		local phase, label, waterY, phaseRemaining = TideConfig.SampleCycle(cycleElapsed)
 
-		-- Lazy lookup if the water entity appeared slightly after startup
 		local w = waterEntity
 		if not w or not w:IsAlive() then
 			w = World.FindDescendant(TideConfig.WATER_ENTITY_NAME)
@@ -117,7 +194,7 @@ task.spawn(function()
 		if phase ~= lastPhase then
 			onPhaseChanged(phase)
 			lastPhase = phase
-			broadcastAccum = 1 -- force immediate broadcast
+			broadcastAccum = 1
 		end
 
 		checkSubmersion(phase, waterY, dt)
