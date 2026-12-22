@@ -6,6 +6,7 @@
 local TideConfig = require("../shared/TideConfig")
 local PlayerData = require("./PlayerData.server")
 local Beacons = require("./Beacons.server")
+local MatchFlow = require("./MatchFlow.server")
 
 local LootCarry = {}
 
@@ -119,6 +120,7 @@ local function registerRelics()
 	local qCount = 0
 	local aCount = 0
 	local hCount = 0
+	local abCount = 0
 
 	for i, spec in TideConfig.RELIC_SPECS do
 		local ent = World.FindDescendant(spec.name)
@@ -142,13 +144,15 @@ local function registerRelics()
 				aCount += 1
 			elseif spec.tier == "HorologistHeart" then
 				hCount += 1
+			elseif spec.tier == "AbyssalCore" then
+				abCount += 1
 			end
 		else
 			warn("[GlassTide] Relic not found in world: " .. spec.name)
 		end
 	end
 
-	-- Also guarantee zero solid hitboxes on decorative glass/aura/beam/crystal props & OceanDecor
+	-- Also guarantee zero solid hitboxes on decorative glass/aura/beam/crystal/stalactite props & OceanDecor
 	local arena = World.FindDescendant("GlassTideArena")
 	if arena then
 		local oceanDecor = arena:FindDescendant("OceanDecor")
@@ -161,6 +165,8 @@ local function registerRelics()
 				or string.find(n, "Beam", 1, true)
 				or string.find(n, "Crystal", 1, true)
 				or string.find(n, "BeaconCrown", 1, true)
+				or string.find(n, "Stalactite", 1, true)
+				or n == "ChimneySkylightShaft"
 			then
 				disableSolidCollisionTree(desc)
 			end
@@ -173,11 +179,12 @@ local function registerRelics()
 	end
 
 	print(string.format(
-		"[GlassTide] Found %d relics (%d QuartzCore, %d BrassAstrolabe, %d HorologistHeart, deliveryPad=%s)",
+		"[GlassTide] Found %d relics (%d QuartzCore, %d BrassAstrolabe, %d HorologistHeart, %d AbyssalCore, deliveryPad=%s)",
 		totalFound,
 		qCount,
 		aCount,
 		hCount,
+		abCount,
 		tostring(deliveryPad ~= nil)
 	))
 end
@@ -357,19 +364,19 @@ local function deliverRelic(player: Entity, rec: RelicRecord)
 		rec.entity.Position = Vector3.new(rec.spawnPos.X, -50, rec.spawnPos.Z)
 	end
 
-	local nextShards, totalExt = PlayerData.RecordExtraction(player, rec.spec.value)
+	local reward, nextShards, totalExt = MatchFlow.OnRelicDelivered(player, rec.spec)
 
 	print(string.format(
 		"[GlassTide] DELIVERY: %s delivered %s (+%d shards, total=%d, extractions=%d)",
 		player.Name,
 		rec.name,
-		rec.spec.value,
+		reward,
 		nextShards,
 		totalExt
 	))
 
 	Net.SendTo(player, TideConfig.Net.Alert, {
-		text = string.format("+%d GLASS SHARDS — EXTRACTED", rec.spec.value),
+		text = string.format("+%d GLASS SHARDS — %s EXTRACTED", reward, rec.spec.displayName),
 		kind = "extract",
 	})
 	sendLootState(player, true)
@@ -393,9 +400,15 @@ function LootCarry.RespawnAllRelics()
 		end
 	end
 
-	print("[GlassTide] All 6 relics respawned for new EBB cycle")
+	print(string.format("[GlassTide] All %d relics respawned for new EBB cycle", #TideConfig.RELIC_SPECS))
 	for _, player in Players.All() do
 		sendLootState(player, true)
+	end
+end
+
+function LootCarry.ForceDropAll()
+	for player in table.clone(carryingByPlayer) do
+		LootCarry.ForceDrop(player)
 	end
 end
 
@@ -411,7 +424,36 @@ function LootCarry.Init()
 
 	registerRelics()
 
+	-- Disconnect while carrying: cleanly return relic to world so teammates can still grab it
+	Component.User.Removed:Connect(function(player: Entity)
+		local relicName = carryingByPlayer[player]
+		if relicName then
+			local rec = relics[relicName]
+			carryingByPlayer[player] = nil
+			baseWalkSpeedByPlayer[player] = nil
+			if rec then
+				rec.carrier = nil
+				if rec.entity:IsAlive() then
+					disableSolidCollisionTree(rec.entity)
+					rec.entity.Visible = true
+					local curPos = rec.entity.Position or rec.spawnPos
+					if curPos.Y < -10 then
+						rec.restPos = rec.spawnPos
+					else
+						rec.restPos = curPos
+					end
+					rec.entity.Position = rec.restPos
+				end
+				print(string.format("[GlassTide] Disconnect while carrying: %s returned %s to world at %s",
+					player.Name, rec.name, tostring(rec.restPos)))
+			end
+		end
+	end)
+
 	Net.On(TideConfig.Net.Interact, function(player: Entity, data)
+		if not MatchFlow.CanUseGameplayInputs(player) then
+			return
+		end
 		local char = getCharacterEntity(player)
 		local posStr = if char and char.Position
 			then string.format("(%.1f, %.1f, %.1f)", char.Position.X, char.Position.Y, char.Position.Z)
@@ -440,9 +482,13 @@ function LootCarry.Init()
 			end
 			elapsed += dt
 
-			-- Gentle hover/bob & slow rotation on uncarried relics
+			-- Gentle hover/bob & slow rotation on uncarried relics + D13 out-of-bounds rescue (Y < -10)
 			for _, rec in relics do
 				if not rec.delivered and rec.carrier == nil and rec.entity:IsAlive() then
+					if rec.restPos.Y < -10 then
+						rec.restPos = rec.spawnPos
+						print(string.format("[GlassTide] D13 OOB rescue: %s returned to pedestal", rec.name))
+					end
 					local bobY = math.sin(elapsed * 2.1 + rec.phaseOffset) * 0.30
 					local yawDeg = (elapsed * 28 + rec.phaseOffset * 57) % 360
 					local tilt = if rec.spec.tier == "BrassAstrolabe" then 10 else 16

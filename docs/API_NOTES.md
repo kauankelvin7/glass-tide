@@ -94,6 +94,10 @@ Verified against `luduvo.d.luau`, `luduvo.client.d.luau`, Luduvo engine shaders 
 - **2-Player Playtest:**
   - Studio MCP `playtest` spawns **1** play client.
   - **2-player automated playtest IS available on this machine** via `/home/calvo/.local/share/Luduvo/bundle/usr/bin/luduvo-run <project-dir> --ticks 1200 --players 2 --offscreen [--capture=...] [--input=...]` (confirmed binary exists on disk and documented in `api_docs`).
+- **SpotLight Orientation & Hardware Notes (verified in M1):**
+  - `SpotCone` angles (`InnerAngle`, `OuterAngle`) are in **radians** (`<= 1.57`).
+  - `SpotLight` (`Light` + `SpotCone`) emits along **local `-Y`** at `Rotation.Identity` (proven via RGB directional probe on `llvmpipe`). To aim forward along local `-Z` tilted `6°` down, use `Rotation.fromEuler(Vector3.new(84, 0, 0))`.
+  - **Intel TGL GT2 Linux ANV Vulkan note:** On this workstation's integrated Intel UHD Graphics (`intel_icd.json`), Luduvo's clustered forward local lights (`PointLight` / `SpotLight`) shade `0` in Studio's viewport; running `luduvo-run --offscreen` with `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json` renders full clustered local lighting identically to NVIDIA/AMD GPUs.
 - **Disk Script Sync & `.studio.lock`:**
   - `.studio.lock` holds PID `2927` (`LuduvoEditor`, user `Calvo`).
   - Per `instructions.md` and `api_docs`: Studio watches `scripts/` on disk, adds new files to `project.json`, sends changes to the server, and every playtest started after a disk write runs the files on disk (`scripts/autorun/*.server.luau` and `*.client.luau` run automatically). `world.ldv` scene edits made via `command_run` remain in memory (`unsavedChanges: true`) until the owner presses **Ctrl+S** in Studio.

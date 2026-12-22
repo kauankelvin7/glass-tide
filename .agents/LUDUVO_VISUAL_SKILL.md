@@ -14,13 +14,24 @@ Permanent visual reference for **Glass Tide** on **Luduvo**. Always follow these
 
 ### `World.Fog`
 - Fog in Luduvo is lit by the sun and sky. High `Exponential` / `ExponentialSquared` density + bright sky/fog color causes whiteout.
-- **Safe rule:** Use `Mode = "Linear"` with generous distances (`Start >= 65`, `End >= 240`) and a **dark coastal tint** (e.g. `Color.new(0.06, 0.11, 0.16)`).
+- **M1 Verified Rule (Glass Tide):** Use `Mode = "Linear"` with dark coastal tint `Color.new(0.04, 0.08, 0.12)` and per-phase `PHASE_FOG`:
+  - `EBB`: `Start = 24, End = 110`
+  - `LOW_FLOOR` (baseline): `Start = 18, End = 95`
+  - `RISING_TIDE`: `Start = 15, End = 80`
+  - `GLASS_SURGE`: `Start = 12, End = 65`
 
 ### `World.Sun`, `World.Ambient` & `World.Flare`
-- **`World.Sun`:** Keep `Intensity` moderate (`0.9–1.25`) with warm low-angle twilight tint (`Color.new(1.0, 0.82, 0.62)`, `Elevation` `14–18`).
-- **`World.Ambient`:** Keep `Source = "Color"` with a **low-intensity dark shadow fill** (e.g. `Color.new(0.10, 0.17, 0.24)`, `Intensity = 0.35–0.45`, `Contribution = 0.4–0.5`). Never use bright white ambient.
-- **`World.Flare`:** Disable (`Intensity = 0`) or keep barely visible (`<= 0.08`) so lens flare never washes out the viewport.
-- **Local `PointLight`s & Emission:** Keep point light `Intensity` around `1.2–2.2` and shader `glowStrength` around `0.8–1.4` to avoid nuclear bloom.
+- **`World.Sun`:** M1 overcast twilight — `Azimuth = 218`, `Elevation = 12`, muted slate-amber `Tint = Color.new(0.84, 0.75, 0.66)`, `Intensity = 0.50`.
+- **`World.Ambient`:** `Source = "Color"`, `Tint = Color.new(0.08, 0.14, 0.20)`, `Intensity = 0.40`, `Contribution = 0.45`. Never use bright white ambient.
+- **`World.Flare`:** Disabled (`Intensity = 0.0`).
+- **Local `PointLight`s & `SpotLight`s (EV100-calibrated):**
+  - **CRITICAL AXIS RULE:** Luduvo `SpotLight` (`Light` + `SpotCone`) emits along **local `-Y`** (straight down at `Rotation.Identity`). To aim forward along `-Z` tilted `6°` down, set `LocalRotation = Rotation.fromEuler(Vector3.new(84, 0, 0))`. `SpotCone.InnerAngle` / `OuterAngle` are in **radians** (`<= 1.57`).
+  - **M1 Calibrated Intensities (with `Exposure MinEV = 1.5, MaxEV = 14.0`):**
+    - Handheld Lantern `SpotLight`: `Intensity = 140.0` (warm amber `Color.new(1.0, 0.74, 0.36)`, ranges `38 / 44 / 50 / 56` by upgrade level).
+    - Handheld Lantern `PointLight` fill: `Intensity = 36.0` (warm amber `Color.new(1.0, 0.70, 0.34)`, range `16–22`).
+    - Keeper's Dock lanterns (`DockLanternLight_*`): `Intensity = 14.0`, `Range = 34`, `LightColor = Color.new(1.0, 0.72, 0.34)`.
+    - Shader `glowStrength`: `0.8–1.2` to avoid nuclear bloom.
+  - **Hardware note (Intel TGL GT2 Linux ANV):** On Mesa Intel ANV Vulkan (`intel_icd.json`), clustered forward local lights do not shade in Studio's viewport; verify local light calibration via `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json luduvo-run --offscreen`.
 
 ---
 

@@ -5,6 +5,7 @@
 
 local TideConfig = require("../shared/TideConfig")
 local PlayerData = require("./PlayerData.server")
+local MatchFlow = require("./MatchFlow.server")
 
 local Beacons = {}
 
@@ -48,9 +49,9 @@ local function applyBeaconVisuals(rec: BeaconRecord)
 	local light = rec.light
 	if light and light:IsAlive() then
 		if rec.lit then
-			light.Light = { LightColor = Color.new(0.22, 0.92, 0.88), Intensity = 2.1, Range = 26 }
+			light.Light = { LightColor = Color.new(0.22, 0.94, 0.90), Intensity = 24.0, Range = 38 }
 		else
-			light.Light = { LightColor = Color.new(0.22, 0.92, 0.88), Intensity = 0.0, Range = 26 }
+			light.Light = { LightColor = Color.new(0.22, 0.94, 0.90), Intensity = 0.0, Range = 38 }
 		end
 	end
 end
@@ -90,6 +91,7 @@ function Beacons.TryIgniteNearest(player: Entity): boolean
 	best.lit = true
 	applyBeaconVisuals(best)
 	PlayerData.RecordBeaconLit(player)
+	MatchFlow.OnBeaconLit(player)
 	broadcastState()
 
 	print(string.format(

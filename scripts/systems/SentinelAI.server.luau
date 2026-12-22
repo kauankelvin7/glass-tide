@@ -1,6 +1,9 @@
 --!strict
--- Glass Tide (v0.3) — Server-authoritative Coral Sentinel AI (PATROL, CHASE, STUNNED, STRIKE).
--- Uses player.Avatar for all player position checks and knockback.
+-- Glass Tide (v1.0 M3) — Multi-instance server-authoritative Coral Sentinel AI.
+-- Supports CoralSentinel_1 (Mid Courtyard <-> Deep Vault) and CoralSentinel_2 (Vault South <-> Obsidian Cavern).
+-- Implements per-instance PATROL/CHASE/STUNNED/STRIKE, independent Stun by instance or radius,
+-- shared per-player 3.5s escape grace (D14), dock safe zone disengage (Z <= 32 or Y >= 23.5, D14),
+-- and Flash Surge chase speed multiplier (D12).
 
 local TideConfig = require("../shared/TideConfig")
 local LootCarry = require("./LootCarry.server")
@@ -9,33 +12,53 @@ local SentinelAI = {}
 
 export type SentinelState = "PATROL" | "CHASE" | "STUNNED"
 
-local started = false
-local sentinel: Entity? = nil
-local sentinelLight: Entity? = nil
-local sentinelAura: Entity? = nil
-local sentinelHead: Entity? = nil
+type SentinelInstance = {
+	id: string,
+	entity: Entity,
+	light: Entity?,
+	aura: Entity?,
+	head: Entity?,
+	state: SentinelState,
+	stunRemaining: number,
+	targetPlayer: Entity?,
+	waypoints: { Vector3 },
+	waypointIndex: number,
+	basePos: Vector3,
+	phaseOffset: number,
+}
 
-local state: SentinelState = "PATROL"
-local stunRemaining = 0
+local started = false
+local instances: { [string]: SentinelInstance } = {}
+local instanceOrder: { string } = {}
 local currentPhase: TideConfig.TidePhaseId = "EBB"
-local targetPlayer: Entity? = nil
+local chaseSpeedMultiplier = 1.0
 local lanternByPlayer: { [Entity]: boolean } = {}
 local lanternLevelByPlayer: { [Entity]: number } = {}
 local strikeCooldownByPlayer: { [Entity]: number } = {}
+local lastSpottedAlert: { [Entity]: number } = {}
 
--- Patrol loop across Mid Courtyard (Y=8 -> hover 12.2) and Deep Vault (Y=2 -> hover 6.2)
--- Traverses cleanly along the Mid-to-Vault ramp center (X=0, Z=112..128)
-local PATROL_WAYPOINTS: { Vector3 } = {
-	Vector3.new(-12, 12.2, 92),
-	Vector3.new(12, 12.2, 94),
-	Vector3.new(0, 12.2, 110),
-	Vector3.new(0, 6.2, 130),
-	Vector3.new(-11, 6.2, 148),
-	Vector3.new(11, 6.2, 150),
-	Vector3.new(0, 6.2, 130),
-	Vector3.new(0, 12.2, 110),
+local SPOTTED_ALERT_COOLDOWN = 8.0
+
+local WAYPOINTS_BY_ID: { [string]: { Vector3 } } = {
+	CoralSentinel_1 = {
+		Vector3.new(-12, 12.2, 92),
+		Vector3.new(12, 12.2, 94),
+		Vector3.new(0, 12.2, 110),
+		Vector3.new(0, 6.2, 130),
+		Vector3.new(-11, 6.2, 148),
+		Vector3.new(11, 6.2, 150),
+		Vector3.new(0, 6.2, 130),
+		Vector3.new(0, 12.2, 110),
+	},
+	CoralSentinel_2 = {
+		Vector3.new(-12, 6.2, 158),
+		Vector3.new(12, 6.2, 158),
+		Vector3.new(0, 6.2, 168),
+		Vector3.new(-8, 6.2, 179),
+		Vector3.new(8, 6.2, 179),
+		Vector3.new(0, 6.2, 168),
+	},
 }
-local waypointIndex = 1
 
 local CYAN_NORMAL = Color.fromRGB(40, 224, 220)
 local CYAN_LIGHT = Color.fromRGB(52, 240, 235)
@@ -48,46 +71,50 @@ local function distance3(a: Vector3, b: Vector3): number
 	return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
 
-local function applyVisualMood(stunned: boolean)
-	local s = sentinel
+local function applyVisualMood(inst: SentinelInstance, stunned: boolean)
+	local s = inst.entity
 	if not s or not s:IsAlive() then
 		return
 	end
 	if stunned then
 		s.Color = AMBER_STUN
-		if sentinelHead and sentinelHead:IsAlive() then
-			sentinelHead.Color = AMBER_STUN
+		if inst.head and inst.head:IsAlive() then
+			inst.head.Color = AMBER_STUN
 		end
-		if sentinelAura and sentinelAura:IsAlive() then
-			sentinelAura.Color = AMBER_STUN
+		if inst.aura and inst.aura:IsAlive() then
+			inst.aura.Color = AMBER_STUN
 		end
-		if sentinelLight and sentinelLight:IsAlive() then
-			sentinelLight.Light = { LightColor = AMBER_STUN, Intensity = 1.4, Range = 12 }
+		if inst.light and inst.light:IsAlive() then
+			inst.light.Light = { LightColor = AMBER_STUN, Intensity = 1.4, Range = 12 }
 		end
 	else
 		s.Color = CYAN_NORMAL
-		if sentinelHead and sentinelHead:IsAlive() then
-			sentinelHead.Color = Color.fromRGB(72, 250, 240)
+		if inst.head and inst.head:IsAlive() then
+			inst.head.Color = Color.fromRGB(72, 250, 240)
 		end
-		if sentinelAura and sentinelAura:IsAlive() then
-			sentinelAura.Color = Color.fromRGB(66, 250, 242)
+		if inst.aura and inst.aura:IsAlive() then
+			inst.aura.Color = Color.fromRGB(66, 250, 242)
 		end
-		if sentinelLight and sentinelLight:IsAlive() then
-			sentinelLight.Light = { LightColor = CYAN_LIGHT, Intensity = 3.8, Range = 20 }
+		if inst.light and inst.light:IsAlive() then
+			inst.light.Light = { LightColor = CYAN_LIGHT, Intensity = 4.2, Range = 20 }
 		end
 	end
 end
 
-local function setState(nextState: SentinelState)
-	if state ~= nextState then
-		print(string.format("[GlassTide] CoralSentinel_1 state: %s -> %s", state, nextState))
-		state = nextState
-		applyVisualMood(nextState == "STUNNED")
+local function setState(inst: SentinelInstance, nextState: SentinelState)
+	if inst.state ~= nextState then
+		print(string.format("[GlassTide] %s state: %s -> %s", inst.id, inst.state, nextState))
+		inst.state = nextState
+		applyVisualMood(inst, nextState == "STUNNED")
 	end
 end
 
 function SentinelAI.SetTidePhase(phase: TideConfig.TidePhaseId)
 	currentPhase = phase
+end
+
+function SentinelAI.SetChaseSpeedMultiplier(mult: number)
+	chaseSpeedMultiplier = math.clamp(mult, 0.5, 2.0)
 end
 
 function SentinelAI.SetPlayerLantern(player: Entity, isOn: boolean, lanternLevel: number?)
@@ -97,29 +124,118 @@ function SentinelAI.SetPlayerLantern(player: Entity, isOn: boolean, lanternLevel
 	end
 end
 
-function SentinelAI.GetPosition(): Vector3?
-	local s = sentinel
-	if s and s:IsAlive() then
-		return s.Position
+function SentinelAI.GetNearest(position: Vector3): (string?, Vector3?, number)
+	local bestId: string? = nil
+	local bestPos: Vector3? = nil
+	local bestDist = math.huge
+	for _, id in instanceOrder do
+		local inst = instances[id]
+		if inst and inst.entity:IsAlive() and inst.entity.Position then
+			local d = distance3(position, inst.entity.Position)
+			if d < bestDist then
+				bestDist = d
+				bestId = id
+				bestPos = inst.entity.Position
+			end
+		end
+	end
+	return bestId, bestPos, bestDist
+end
+
+function SentinelAI.GetNearestActiveDistance(position: Vector3): number
+	local bestDist = math.huge
+	for _, id in instanceOrder do
+		local inst = instances[id]
+		if inst and inst.entity:IsAlive() and inst.entity.Position and inst.state ~= "STUNNED" then
+			local d = distance3(position, inst.entity.Position)
+			if d < bestDist then
+				bestDist = d
+			end
+		end
+	end
+	return bestDist
+end
+
+-- Backwards-compatible wrapper returning CoralSentinel_1 position (or first alive sentinel)
+function SentinelAI.GetPosition(sentinelId: string?): Vector3?
+	if sentinelId then
+		local inst = instances[sentinelId]
+		if inst and inst.entity:IsAlive() then
+			return inst.entity.Position
+		end
+		return nil
+	end
+	local first = instances["CoralSentinel_1"]
+	if first and first.entity:IsAlive() then
+		return first.entity.Position
+	end
+	for _, id in instanceOrder do
+		local inst = instances[id]
+		if inst and inst.entity:IsAlive() then
+			return inst.entity.Position
+		end
 	end
 	return nil
 end
 
-function SentinelAI.IsStunned(): boolean
-	return state == "STUNNED"
+function SentinelAI.IsStunned(sentinelId: string?): boolean
+	if sentinelId then
+		local inst = instances[sentinelId]
+		return inst ~= nil and inst.state == "STUNNED"
+	end
+	for _, id in instanceOrder do
+		local inst = instances[id]
+		if inst and inst.state ~= "STUNNED" then
+			return false
+		end
+	end
+	return #instanceOrder > 0
 end
 
-function SentinelAI.Stun(duration: number, sourcePlayer: Entity?): boolean
-	local s = sentinel
-	if not s or not s:IsAlive() then
+function SentinelAI.GetState(sentinelId: string): SentinelState?
+	local inst = instances[sentinelId]
+	return if inst then inst.state else nil
+end
+
+function SentinelAI.Stun(duration: number, sourcePlayer: Entity?, sentinelId: string?): boolean
+	local targetInst: SentinelInstance? = nil
+	if sentinelId then
+		targetInst = instances[sentinelId]
+	elseif sourcePlayer and sourcePlayer.Avatar and sourcePlayer.Avatar.Position then
+		local nearId = SentinelAI.GetNearest(sourcePlayer.Avatar.Position)
+		if nearId then
+			targetInst = instances[nearId]
+		end
+	else
+		targetInst = instances["CoralSentinel_1"]
+	end
+
+	if not targetInst or not targetInst.entity:IsAlive() then
 		return false
 	end
-	stunRemaining = math.max(stunRemaining, duration)
-	targetPlayer = nil
-	setState("STUNNED")
+
+	targetInst.stunRemaining = math.max(targetInst.stunRemaining, duration)
+	targetInst.targetPlayer = nil
+	setState(targetInst, "STUNNED")
 	local by = if sourcePlayer then sourcePlayer.Name else "unknown"
-	print(string.format("[GlassTide] CoralSentinel_1 STUNNED for %.1fs by %s", duration, by))
+	print(string.format("[GlassTide] %s STUNNED for %.1fs by %s", targetInst.id, duration, by))
 	return true
+end
+
+function SentinelAI.StunInRadius(origin: Vector3, radius: number, duration: number, sourcePlayer: Entity?): number
+	local count = 0
+	for _, id in instanceOrder do
+		local inst = instances[id]
+		if inst and inst.entity:IsAlive() and inst.entity.Position then
+			local d = distance3(origin, inst.entity.Position)
+			if d <= radius then
+				if SentinelAI.Stun(duration, sourcePlayer, id) then
+					count += 1
+				end
+			end
+		end
+	end
+	return count
 end
 
 local function getPlayerAvatar(player: Entity): Entity?
@@ -134,7 +250,7 @@ local function getPlayerAvatar(player: Entity): Entity?
 end
 
 local function isInSentinelArena(pos: Vector3): boolean
-	-- Sentinel patrols ruins only; never invades Keeper's Dock (Y >= 23.5)
+	-- D14: Sentinels disengage and return to PATROL if target enters dock safe zone (Z <= 32 or Y >= 23.5)
 	return pos.Y < TideConfig.SAFE_DOCK_MIN_Y and pos.Z > 32
 end
 
@@ -144,6 +260,7 @@ local function findChaseTarget(sentinelPos: Vector3): Entity?
 	for _, player in Players.All() do
 		local av = getPlayerAvatar(player)
 		if av and av.Position and isInSentinelArena(av.Position) then
+			-- D14: shared per-player escape grace blocks ALL Sentinels
 			local grace = strikeCooldownByPlayer[player] or 0
 			if grace <= 0 then
 				local detectRadius = TideConfig.SENTINEL.DetectRadius
@@ -163,9 +280,6 @@ local function findChaseTarget(sentinelPos: Vector3): Entity?
 	return bestPlayer
 end
 
-local SPOTTED_ALERT_COOLDOWN = 8.0
-local lastSpottedAlert: { [Entity]: number } = {}
-
 local function warnSpotted(player: Entity)
 	local now = os.clock()
 	if now - (lastSpottedAlert[player] or -math.huge) < SPOTTED_ALERT_COOLDOWN then
@@ -180,7 +294,7 @@ local function warnSpotted(player: Entity)
 	})
 end
 
-local function performStrike(player: Entity, sentinelPos: Vector3)
+local function performStrike(inst: SentinelInstance, player: Entity, sentinelPos: Vector3)
 	local av = getPlayerAvatar(player)
 	if not av or not av.Position then
 		return
@@ -195,7 +309,6 @@ local function performStrike(player: Entity, sentinelPos: Vector3)
 	local nx = dx / len
 	local nz = dz / len
 
-	-- Apply fair knockback away from Sentinel, snapped safely above ground
 	local desired = Vector3.new(
 		p.X + nx * TideConfig.SENTINEL.KnockbackDistance,
 		p.Y + 2.5,
@@ -208,17 +321,17 @@ local function performStrike(player: Entity, sentinelPos: Vector3)
 	if groundHit and groundHit.Position then
 		safePos = Vector3.new(groundHit.Position.X, groundHit.Position.Y + 3.0, groundHit.Position.Z)
 	else
-		-- Shorter knockback if near a ledge so player isn't thrown off the map
 		safePos = Vector3.new(p.X + nx * 4.5, p.Y + 1.5, p.Z + nz * 4.5)
 	end
 
 	av:MoveTo(safePos)
 	local dropped = LootCarry.ForceDrop(player)
+	-- D14: 3.5s grace is per player and blocks strikes from ALL Sentinels
 	strikeCooldownByPlayer[player] = TideConfig.SENTINEL.StrikeGraceCooldown
-	targetPlayer = nil
-	setState("PATROL")
+	inst.targetPlayer = nil
+	setState(inst, "PATROL")
 
-	print(string.format("[GlassTide] CoralSentinel_1 STRUCK %s (relicDropped=%s)", player.Name, tostring(dropped)))
+	print(string.format("[GlassTide] %s STRUCK %s (relicDropped=%s, 3.5s multi-sentinel grace active)", inst.id, player.Name, tostring(dropped)))
 	Net.SendTo(player, TideConfig.Net.Alert, {
 		text = if dropped
 			then "STRUCK BY CORAL SENTINEL — RELIC DROPPED"
@@ -227,28 +340,142 @@ local function performStrike(player: Entity, sentinelPos: Vector3)
 	})
 end
 
+local function findSentinelChild(root: Entity, prefix: string): Entity?
+	for _, desc in root:Descendants() do
+		if string.sub(desc.Name, 1, #prefix) == prefix then
+			return desc
+		end
+	end
+	return nil
+end
+
+local function stepInstance(inst: SentinelInstance, elapsed: number, dt: number)
+	local cur = inst.entity
+	if not cur or not cur:IsAlive() then
+		return
+	end
+
+	if inst.state == "STUNNED" then
+		inst.stunRemaining -= dt
+		local shiver = math.sin(elapsed * 26 + inst.phaseOffset) * 0.12
+		cur.Position = Vector3.new(inst.basePos.X + shiver, inst.basePos.Y, inst.basePos.Z)
+		if inst.stunRemaining <= 0 then
+			inst.stunRemaining = 0
+			setState(inst, "PATROL")
+		end
+		return
+	end
+
+	if inst.state == "PATROL" then
+		local found = findChaseTarget(inst.basePos)
+		if found then
+			inst.targetPlayer = found
+			setState(inst, "CHASE")
+			warnSpotted(found)
+		end
+	end
+
+	local goalPos: Vector3
+	local moveSpeed = TideConfig.SENTINEL.PatrolSpeed
+
+	if inst.state == "CHASE" then
+		local tp = inst.targetPlayer
+		local av = if tp then getPlayerAvatar(tp) else nil
+		if not tp or not av or not av.Position or not isInSentinelArena(av.Position) then
+			inst.targetPlayer = nil
+			setState(inst, "PATROL")
+			goalPos = inst.waypoints[inst.waypointIndex]
+		else
+			local avPos = av.Position
+			local dist = distance3(inst.basePos, avPos)
+			if dist > TideConfig.SENTINEL.LoseTargetRadius then
+				inst.targetPlayer = nil
+				setState(inst, "PATROL")
+				goalPos = inst.waypoints[inst.waypointIndex]
+			elseif dist <= TideConfig.SENTINEL.StrikeRadius and (strikeCooldownByPlayer[tp] or 0) <= 0 then
+				performStrike(inst, tp, inst.basePos)
+				goalPos = inst.waypoints[inst.waypointIndex]
+			else
+				goalPos = Vector3.new(avPos.X, avPos.Y + 1.5, avPos.Z)
+				local baseChase = if currentPhase == "RISING_TIDE" or currentPhase == "GLASS_SURGE"
+					then TideConfig.SENTINEL.SurgeChaseSpeed
+					else TideConfig.SENTINEL.ChaseSpeed
+				moveSpeed = baseChase * chaseSpeedMultiplier
+			end
+		end
+	else
+		goalPos = inst.waypoints[inst.waypointIndex]
+		if distance3(inst.basePos, goalPos) < 1.6 then
+			inst.waypointIndex = (inst.waypointIndex % #inst.waypoints) + 1
+			goalPos = inst.waypoints[inst.waypointIndex]
+		end
+	end
+
+	local dx = goalPos.X - inst.basePos.X
+	local dy = goalPos.Y - inst.basePos.Y
+	local dz = goalPos.Z - inst.basePos.Z
+	local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+	if dist > 0.05 then
+		local step = math.min(dist, moveSpeed * dt)
+		local inv = step / dist
+		inst.basePos = Vector3.new(inst.basePos.X + dx * inv, inst.basePos.Y + dy * inv, inst.basePos.Z + dz * inv)
+
+		local horiz = math.sqrt(dx * dx + dz * dz)
+		if horiz > 0.05 then
+			cur.Rotation = Rotation.lookAt(Vector3.new(dx / horiz, 0, dz / horiz), Vector3.YAxis)
+		end
+	end
+
+	local hoverBob = math.sin(elapsed * 2.6 + inst.phaseOffset) * 0.45
+	cur.Position = Vector3.new(inst.basePos.X, inst.basePos.Y + hoverBob, inst.basePos.Z)
+end
+
 function SentinelAI.Init()
 	if started then
 		return
 	end
 	started = true
 
-	sentinel = World.FindDescendant(TideConfig.SENTINEL_ENTITY_NAME)
-	local s = sentinel
-	if not s then
-		warn("[GlassTide] CoralSentinel_1 not found in world")
-		return
+	local foundCount = 0
+	for idx, name in TideConfig.SENTINEL_ENTITY_NAMES do
+		local ent = World.FindDescendant(name)
+		if ent then
+			if ent.Collider ~= nil then
+				ent:Remove(Component.Collider)
+			end
+			for _, desc in ent:Descendants() do
+				if desc.Collider ~= nil then
+					desc:Remove(Component.Collider)
+				end
+			end
+			local wps = WAYPOINTS_BY_ID[name] or WAYPOINTS_BY_ID["CoralSentinel_1"]
+			local inst: SentinelInstance = {
+				id = name,
+				entity = ent,
+				light = findSentinelChild(ent, "SentinelLight"),
+				aura = findSentinelChild(ent, "SentinelAura"),
+				head = findSentinelChild(ent, "SentinelHead"),
+				state = "PATROL",
+				stunRemaining = 0,
+				targetPlayer = nil,
+				waypoints = wps,
+				waypointIndex = 1,
+				basePos = ent.Position or wps[1],
+				phaseOffset = idx * 1.7,
+			}
+			instances[name] = inst
+			table.insert(instanceOrder, name)
+			foundCount += 1
+			print(string.format("[GlassTide] SentinelAI registered %s at %s (%d waypoints)", name, tostring(inst.basePos), #wps))
+		else
+			warn("[GlassTide] Sentinel not found in world: " .. name)
+		end
 	end
-	sentinelLight = s:FindDescendant("SentinelLight")
-	sentinelAura = s:FindDescendant("SentinelAura")
-	sentinelHead = s:FindDescendant("SentinelHead")
 
-	print(string.format("[GlassTide] SentinelAI initialized (%s at %s)", s.Name, tostring(s.Position)))
+	print(string.format("[GlassTide] SentinelAI initialized (%d/%d Sentinels active)", foundCount, #TideConfig.SENTINEL_ENTITY_NAMES))
 
 	task.spawn(function()
 		local elapsed = 0
-		local basePos: Vector3 = s.Position or PATROL_WAYPOINTS[1]
-
 		while true do
 			local dt = task.wait(0.05)
 			if dt <= 0 then
@@ -256,12 +483,7 @@ function SentinelAI.Init()
 			end
 			elapsed += dt
 
-			local cur = sentinel
-			if not cur or not cur:IsAlive() then
-				continue
-			end
-
-			-- Decay per-player strike escape grace timers
+			-- Decay shared per-player strike escape grace timers (D14)
 			for p, rem in table.clone(strikeCooldownByPlayer) do
 				local nextRem = rem - dt
 				if nextRem <= 0 then
@@ -271,83 +493,12 @@ function SentinelAI.Init()
 				end
 			end
 
-			if state == "STUNNED" then
-				stunRemaining -= dt
-				-- Subtle shiver while stunned
-				local shiver = math.sin(elapsed * 26) * 0.12
-				cur.Position = Vector3.new(basePos.X + shiver, basePos.Y, basePos.Z)
-				if stunRemaining <= 0 then
-					stunRemaining = 0
-					setState("PATROL")
-				end
-				continue
-			end
-
-			-- Check chase target
-			if state == "PATROL" then
-				local found = findChaseTarget(basePos)
-				if found then
-					targetPlayer = found
-					setState("CHASE")
-					warnSpotted(found)
+			for _, id in instanceOrder do
+				local inst = instances[id]
+				if inst then
+					stepInstance(inst, elapsed, dt)
 				end
 			end
-
-			local goalPos: Vector3
-			local moveSpeed = TideConfig.SENTINEL.PatrolSpeed
-
-			if state == "CHASE" then
-				local tp = targetPlayer
-				local av = if tp then getPlayerAvatar(tp) else nil
-				if not tp or not av or not av.Position or not isInSentinelArena(av.Position) then
-					targetPlayer = nil
-					setState("PATROL")
-					goalPos = PATROL_WAYPOINTS[waypointIndex]
-				else
-					local avPos = av.Position
-					local dist = distance3(basePos, avPos)
-					if dist > TideConfig.SENTINEL.LoseTargetRadius then
-						targetPlayer = nil
-						setState("PATROL")
-						goalPos = PATROL_WAYPOINTS[waypointIndex]
-					elseif dist <= TideConfig.SENTINEL.StrikeRadius and (strikeCooldownByPlayer[tp] or 0) <= 0 then
-						performStrike(tp, basePos)
-						goalPos = PATROL_WAYPOINTS[waypointIndex]
-					else
-						goalPos = Vector3.new(avPos.X, avPos.Y + 1.5, avPos.Z)
-						moveSpeed = if currentPhase == "RISING_TIDE" or currentPhase == "GLASS_SURGE"
-							then TideConfig.SENTINEL.SurgeChaseSpeed
-							else TideConfig.SENTINEL.ChaseSpeed
-					end
-				end
-			else
-				goalPos = PATROL_WAYPOINTS[waypointIndex]
-				if distance3(basePos, goalPos) < 1.6 then
-					waypointIndex = (waypointIndex % #PATROL_WAYPOINTS) + 1
-					goalPos = PATROL_WAYPOINTS[waypointIndex]
-				end
-			end
-
-			-- Smoothly step basePos toward goalPos
-			local dx = goalPos.X - basePos.X
-			local dy = goalPos.Y - basePos.Y
-			local dz = goalPos.Z - basePos.Z
-			local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
-			if dist > 0.05 then
-				local step = math.min(dist, moveSpeed * dt)
-				local inv = step / dist
-				basePos = Vector3.new(basePos.X + dx * inv, basePos.Y + dy * inv, basePos.Z + dz * inv)
-
-				-- Face direction of travel (horizontal yaw)
-				local horiz = math.sqrt(dx * dx + dz * dz)
-				if horiz > 0.05 then
-					cur.Rotation = Rotation.lookAt(Vector3.new(dx / horiz, 0, dz / horiz), Vector3.YAxis)
-				end
-			end
-
-			-- Apply organic floating bob
-			local hoverBob = math.sin(elapsed * 2.6) * 0.45
-			cur.Position = Vector3.new(basePos.X, basePos.Y + hoverBob, basePos.Z)
 		end
 	end)
 end

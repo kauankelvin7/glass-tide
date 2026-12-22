@@ -1,6 +1,6 @@
 --!strict
--- Glass Tide (v0.3) — Server-authoritative tide cycle clock, Vitreous Twilight atmosphere,
--- water height interpolation, bell phase transitions, submersion check, and Phase 2 system startup.
+-- Glass Tide (v1.0 M4) — Server-authoritative tide cycle clock, MatchFlow integration (D1/D4/D5/D12),
+-- Vitreous Twilight atmosphere, volumetric water height interpolation, bell transitions, and submersion.
 
 local TideConfig = require("../shared/TideConfig")
 local VitreousMaterials = require("../systems/VitreousMaterials.server")
@@ -10,33 +10,34 @@ local LootCarry = require("../systems/LootCarry.server")
 local SentinelAI = require("../systems/SentinelAI.server")
 local Tools = require("../systems/Tools.server")
 local Shop = require("../systems/Shop.server")
+local MatchFlow = require("../systems/MatchFlow.server")
 
--- Configure Moody Overcast Twilight & Dense Coastal Fog (calibrated EV100, zero whiteout)
+-- Configure M1 Overcast Coastal Twilight & Fog (calibrated EV100, zero whiteout)
 World.Sun = {
 	Azimuth = 218,
-	Elevation = 8,
-	Tint = Color.new(0.86, 0.74, 0.62),
-	Intensity = 0.48,
+	Elevation = 12,
+	Tint = Color.new(0.84, 0.75, 0.66),
+	Intensity = 0.50,
 }
 World.Ambient = {
 	Source = "Color",
-	Tint = Color.new(0.10, 0.17, 0.24),
-	Contribution = 0.40,
-	Intensity = 0.25,
+	Tint = Color.new(0.08, 0.14, 0.20),
+	Contribution = 0.45,
+	Intensity = 0.40,
 }
 World.Fog = {
-	Color = Color.new(0.035, 0.065, 0.095),
+	Color = Color.new(0.04, 0.08, 0.12),
 	Mode = "Linear",
-	Start = 22,
-	End = 128,
+	Start = 24,
+	End = 110,
 	Density = 0.0,
 }
 World.Clouds = {
-	Coverage = 0.76,
-	Density = 0.72,
-	Color = Color.new(0.24, 0.30, 0.38),
-	BottomDarkening = 0.68,
-	ShadowStrength = 0.55,
+	Coverage = 0.74,
+	Density = 0.70,
+	Color = Color.new(0.26, 0.32, 0.40),
+	BottomDarkening = 0.65,
+	ShadowStrength = 0.52,
 }
 World.Exposure = {
 	MinEV = 1.5,
@@ -92,7 +93,7 @@ local function flashDockBell(bellNumber: number)
 			local light = dockBellLight
 			local bell = dockBell
 			if light and light:IsAlive() then
-				light.Light = { LightColor = Color.fromRGB(255, 178, 52), Intensity = 4.2, Range = 30 }
+				light.Light = { LightColor = Color.fromRGB(255, 178, 52), Intensity = 18.0, Range = 34 }
 			end
 			if bell and bell:IsAlive() then
 				bell.Color = Color.fromRGB(255, 200, 74)
@@ -101,7 +102,7 @@ local function flashDockBell(bellNumber: number)
 			local light2 = dockBellLight
 			local bell2 = dockBell
 			if light2 and light2:IsAlive() then
-				light2.Light = { LightColor = Color.fromRGB(250, 178, 64), Intensity = 1.6, Range = 24 }
+				light2.Light = { LightColor = Color.fromRGB(250, 178, 64), Intensity = 9.0, Range = 28 }
 			end
 			if bell2 and bell2:IsAlive() then
 				bell2.Color = Color.fromRGB(214, 158, 62)
@@ -115,10 +116,6 @@ local function onPhaseChanged(newPhase: TideConfig.TidePhaseId)
 	SentinelAI.SetTidePhase(newPhase)
 
 	if newPhase == "EBB" then
-		if lastPhase ~= nil then
-			LootCarry.RespawnAllRelics()
-			Beacons.ResetAllBeacons()
-		end
 		broadcastAlert("EBB — DEEP VAULTS OPENING", "info")
 	elseif newPhase == "LOW_FLOOR" then
 		broadcastAlert("LOW FLOOR — VAULTS EXPOSED", "info")
@@ -160,11 +157,11 @@ local function checkSubmersion(phase: TideConfig.TidePhaseId, waterY: number, dt
 				submergedSeconds[player] = 0
 				local dropped = LootCarry.ForceDrop(player)
 				char:MoveTo(TideConfig.DOCK_SPAWN_POS)
-				print(string.format("[GlassTide] Submerged: %s returned to dock (dropped=%s)", player.Name, tostring(dropped)))
+				print(string.format("[GlassTide] Submerged: %s swept back to dock (dropped=%s)", player.Name, tostring(dropped)))
 				Net.SendTo(player, TideConfig.Net.Alert, {
 					text = if dropped
-						then "SUBMERGED — RELIC DROPPED"
-						else "SUBMERGED — RETURNED TO DOCK",
+						then "SWEPT BACK TO THE DOCK — RELIC DROPPED"
+						else "SWEPT BACK TO THE DOCK",
 					kind = "danger",
 				})
 			end
@@ -178,11 +175,13 @@ local fogStart = TideConfig.PHASE_FOG.EBB.Start
 local fogEnd = TideConfig.PHASE_FOG.EBB.End
 local fogAccum = 0
 
-local function updateFog(phase: TideConfig.TidePhaseId, dt: number)
-	local target = TideConfig.PHASE_FOG[phase]
+local function updateFog(phase: TideConfig.TidePhaseId, fogMult: number, dt: number)
+	local target = TideConfig.GetPhaseFog(phase)
+	local desiredStart = target.Start * fogMult
+	local desiredEnd = target.End * fogMult
 	local alpha = math.min(1, dt * 0.5)
-	fogStart += (target.Start - fogStart) * alpha
-	fogEnd += (target.End - fogEnd) * alpha
+	fogStart += (desiredStart - fogStart) * alpha
+	fogEnd += (desiredEnd - fogEnd) * alpha
 	fogAccum += dt
 	if fogAccum >= 0.2 then
 		fogAccum = 0
@@ -190,9 +189,41 @@ local function updateFog(phase: TideConfig.TidePhaseId, dt: number)
 	end
 end
 
+local function returnAllPlayersToDock()
+	for _, player in Players.All() do
+		local av = player.Avatar
+		if player:IsAlive() and av and av:IsAlive() and av.Position then
+			if av.Position.Y < TideConfig.SAFE_DOCK_MIN_Y or av.Position.Z > 22 then
+				av:MoveTo(TideConfig.DOCK_SPAWN_POS)
+			end
+		end
+	end
+end
+
+-- Bind MatchFlow callbacks (D1, D12, D15)
+MatchFlow.BindCallbacks(
+	function(modifierId: TideConfig.ModifierId)
+		local modDef = TideConfig.GetModifier(modifierId)
+		SentinelAI.SetChaseSpeedMultiplier(modDef.sentinelChaseMult)
+		cycleElapsed = 0
+		lastPhase = nil
+		table.clear(submergedSeconds)
+	end,
+	function()
+		LootCarry.RespawnAllRelics()
+		Beacons.ResetAllBeacons()
+		cycleElapsed = 0
+		lastPhase = nil
+	end,
+	function(player: Entity, locked: boolean)
+		Tools.SetShopLocked(player, locked)
+	end
+)
+MatchFlow.Init()
+
 task.spawn(function()
 	local duration = TideConfig.GetCycleDuration()
-	print(string.format("[GlassTide] TideController started (cycle = %ds, fast=%s)", duration, tostring(TideConfig.DEBUG_FAST_CYCLE)))
+	print(string.format("[GlassTide] TideController started (cycle = %ds, fast=%s, MatchFlow=LOBBY)", duration, tostring(TideConfig.DEBUG_FAST_CYCLE)))
 
 	while true do
 		local dt = task.wait(0.05)
@@ -201,37 +232,62 @@ task.spawn(function()
 		end
 
 		duration = TideConfig.GetCycleDuration()
-		cycleElapsed = (cycleElapsed + dt) % duration
+		local matchState = MatchFlow.GetState()
+		local modDef = MatchFlow.GetModifier()
 
-		local phase, label, waterY, phaseRemaining = TideConfig.SampleCycle(cycleElapsed)
+		local phase: TideConfig.TidePhaseId = "EBB"
+		local label = "EBB"
+		local surfaceY = TideConfig.WATER_EBB_START_Y
+		local phaseRemaining = duration * 0.25
+
+		if matchState == "EXPEDITION" then
+			cycleElapsed += dt
+			if cycleElapsed >= duration then
+				-- Cycle completed: drop any carried relics, return players safely to dock, show 6s Report
+				LootCarry.ForceDropAll()
+				returnAllPlayersToDock()
+				MatchFlow.EnterReport()
+				surfaceY = TideConfig.WATER_SURGE_PEAK_Y
+				phase = "GLASS_SURGE"
+				label = "GLASS SURGE"
+				phaseRemaining = 0
+			else
+				phase, label, surfaceY, phaseRemaining = TideConfig.SampleCycle(cycleElapsed, modDef.id)
+				if phase ~= lastPhase then
+					onPhaseChanged(phase)
+					lastPhase = phase
+					broadcastAccum = 1
+				end
+				checkSubmersion(phase, surfaceY, dt)
+			end
+		elseif matchState == "REPORT" then
+			surfaceY = TideConfig.WATER_SURGE_PEAK_Y
+			phase = "GLASS_SURGE"
+			label = "REPORT"
+			phaseRemaining = 0
+		else
+			-- D1: LOBBY — tide does not advance until expedition begins
+			surfaceY = TideConfig.WATER_EBB_START_Y
+			phase = "EBB"
+			label = "STANDBY"
+			phaseRemaining = duration * 0.25
+		end
 
 		local w = waterEntity
 		if not w or not w:IsAlive() then
 			w = World.FindDescendant(TideConfig.WATER_ENTITY_NAME)
 			waterEntity = w
-			if w then
-				local wp = w.Position
-				if wp then
-					waterBaseX = wp.X
-					waterBaseZ = wp.Z
-				end
+			if w and w.Position then
+				waterBaseX = w.Position.X
+				waterBaseZ = w.Position.Z
 			end
 		end
 
-		-- Position the 44-unit volumetric water block so its TOP SURFACE sits at exact surfaceY
-		local surfaceY = waterY
 		if w and w:IsAlive() then
 			w.Position = Vector3.new(waterBaseX, surfaceY - TideConfig.WATER_HALF_HEIGHT, waterBaseZ)
 		end
 
-		if phase ~= lastPhase then
-			onPhaseChanged(phase)
-			lastPhase = phase
-			broadcastAccum = 1
-		end
-
-		checkSubmersion(phase, surfaceY, dt)
-		updateFog(phase, dt)
+		updateFog(phase, if matchState == "EXPEDITION" then modDef.fogMult else 1.0, dt)
 
 		broadcastAccum += dt
 		if broadcastAccum >= 0.1 then

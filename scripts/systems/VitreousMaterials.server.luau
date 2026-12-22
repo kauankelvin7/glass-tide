@@ -1,6 +1,7 @@
 --!strict
--- Glass Tide (v0.7.3) — Server-authoritative Slang 2026 cel/outline materials (refined 1.0–1.35px),
--- SeaMoss & BarnacleStone oceanic materials, pulsing crystal shader, and volumetric optical water.
+-- Glass Tide (v1.0 M2) — Server-authoritative Slang 2026 procedural cel/outline materials
+-- (#081116 1.0–1.25px outlines, 5 archetypes, object-space for moving parts),
+-- pulsing crystal shader, and deep volumetric optical water.
 
 local VitreousMaterials = {}
 
@@ -18,33 +19,91 @@ function VitreousMaterials.EnsureDefined()
 	end
 	defined = true
 
-	local refinedInk = Color.new(0.04, 0.06, 0.09)
+	-- Spec M2 outline color: #081116
+	local refinedInk = Color.new(0.031, 0.067, 0.086)
 
-	-- Opaque cel-shaded dark wet coastal obsidian with crisp refined 1.1px ink outline
+	-- Archetype 0 (static): Wet basalt masonry — ashlar mortar, chips, waterline wetness, top moss
 	ensureMaterial({
 		Name = "WetObsidian",
 		Pipeline = "Opaque",
 		Shader = "vitreous_cel",
 		Params = {
-			shadeColor = Color.new(0.48, 0.55, 0.66),
+			shadeColor = Color.new(0.46, 0.54, 0.64),
 			bands = 3.0,
 			rimColor = Color.new(0.20, 0.64, 0.72),
 			rimStrength = 0.14,
 			rimSharpness = 3.0,
-			roughnessVal = 0.30,
-			metallicVal = 0.14,
-			emissiveStrength = 0.02,
+			roughnessVal = 0.32,
+			metallicVal = 0.12,
+			emissiveStrength = 0.015,
+			archetype = 0.0,
+			useObjectSpace = 0.0,
+			detailStrength = 0.62,
 			inkColor = refinedInk,
 			inkWeight = 1.1,
 		},
 		Surface = {
 			Tint = Color.fromRGB(40, 52, 68),
-			RoughnessMult = 0.30,
-			MetallicMult = 0.14,
+			RoughnessMult = 0.32,
+			MetallicMult = 0.12,
 		},
 	})
 
-	-- Opaque cel-shaded weathered antique brass with refined 1.15px ink outline
+	-- Dark abyssal seabed (no outlines on giant 2000x2000 seabed)
+	ensureMaterial({
+		Name = "AbyssalSeabed",
+		Pipeline = "Opaque",
+		Shader = "vitreous_cel",
+		Params = {
+			shadeColor = Color.new(0.32, 0.40, 0.48),
+			bands = 3.0,
+			rimColor = Color.new(0.10, 0.32, 0.38),
+			rimStrength = 0.04,
+			rimSharpness = 4.0,
+			roughnessVal = 0.62,
+			metallicVal = 0.04,
+			emissiveStrength = 0.0,
+			archetype = 0.0,
+			useObjectSpace = 0.0,
+			detailStrength = 0.35,
+			inkColor = refinedInk,
+			inkWeight = 0.0,
+		},
+		Surface = {
+			Tint = Color.fromRGB(16, 28, 36),
+			RoughnessMult = 0.62,
+			MetallicMult = 0.04,
+		},
+	})
+
+	-- Archetype 1 (static): Dock timber — plank seams, directional grain, nail streaks, salt bleaching
+	ensureMaterial({
+		Name = "DockTimber",
+		Pipeline = "Opaque",
+		Shader = "vitreous_cel",
+		Params = {
+			shadeColor = Color.new(0.44, 0.42, 0.44),
+			bands = 3.0,
+			rimColor = Color.new(0.76, 0.62, 0.42),
+			rimStrength = 0.10,
+			rimSharpness = 3.2,
+			roughnessVal = 0.56,
+			metallicVal = 0.04,
+			emissiveStrength = 0.0,
+			archetype = 1.0,
+			useObjectSpace = 0.0,
+			detailStrength = 0.72,
+			inkColor = refinedInk,
+			inkWeight = 1.05,
+		},
+		Surface = {
+			Tint = Color.fromRGB(98, 78, 60),
+			RoughnessMult = 0.56,
+			MetallicMult = 0.04,
+		},
+	})
+
+	-- Archetype 2 (static): Weathered brass — brushed streaks, verdigris in crevices
 	ensureMaterial({
 		Name = "WeatheredBrass",
 		Pipeline = "Opaque",
@@ -56,19 +115,49 @@ function VitreousMaterials.EnsureDefined()
 			rimStrength = 0.15,
 			rimSharpness = 3.0,
 			roughnessVal = 0.34,
-			metallicVal = 0.80,
+			metallicVal = 0.78,
 			emissiveStrength = 0.0,
+			archetype = 2.0,
+			useObjectSpace = 0.0,
+			detailStrength = 0.65,
 			inkColor = refinedInk,
 			inkWeight = 1.15,
 		},
 		Surface = {
 			Tint = Color.fromRGB(200, 146, 60),
 			RoughnessMult = 0.34,
+			MetallicMult = 0.78,
+		},
+	})
+
+	-- Archetype 2 (moving): Object-space weathered brass for relics & handheld lantern (zero texture swim)
+	ensureMaterial({
+		Name = "WeatheredBrassMoving",
+		Pipeline = "Opaque",
+		Shader = "vitreous_cel",
+		Params = {
+			shadeColor = Color.new(0.45, 0.36, 0.26),
+			bands = 3.0,
+			rimColor = Color.new(0.92, 0.72, 0.36),
+			rimStrength = 0.16,
+			rimSharpness = 2.8,
+			roughnessVal = 0.32,
+			metallicVal = 0.80,
+			emissiveStrength = 0.0,
+			archetype = 2.0,
+			useObjectSpace = 1.0,
+			detailStrength = 0.60,
+			inkColor = refinedInk,
+			inkWeight = 1.15,
+		},
+		Surface = {
+			Tint = Color.fromRGB(200, 146, 60),
+			RoughnessMult = 0.32,
 			MetallicMult = 0.80,
 		},
 	})
 
-	-- Deep wet kelp/sea-moss green (#1D3B34) for hanging vines and moss patches (1.0px outline)
+	-- Archetype 3 (static): Deep wet kelp/sea-moss (#1D3B34) with ridged organic mottling
 	ensureMaterial({
 		Name = "SeaMoss",
 		Pipeline = "Opaque",
@@ -82,6 +171,9 @@ function VitreousMaterials.EnsureDefined()
 			roughnessVal = 0.44,
 			metallicVal = 0.04,
 			emissiveStrength = 0.01,
+			archetype = 3.0,
+			useObjectSpace = 0.0,
+			detailStrength = 0.68,
 			inkColor = refinedInk,
 			inkWeight = 1.0,
 		},
@@ -92,7 +184,7 @@ function VitreousMaterials.EnsureDefined()
 		},
 	})
 
-	-- Weathered pale-grey/teal coastal rock (#344248) for barnacles and outcrops (1.0px outline)
+	-- Archetype 3 (static): Barnacle stone (#344248) with ridged mottling & salt crust
 	ensureMaterial({
 		Name = "BarnacleStone",
 		Pipeline = "Opaque",
@@ -106,6 +198,9 @@ function VitreousMaterials.EnsureDefined()
 			roughnessVal = 0.56,
 			metallicVal = 0.05,
 			emissiveStrength = 0.0,
+			archetype = 3.0,
+			useObjectSpace = 0.0,
+			detailStrength = 0.72,
 			inkColor = refinedInk,
 			inkWeight = 1.0,
 		},
@@ -116,7 +211,7 @@ function VitreousMaterials.EnsureDefined()
 		},
 	})
 
-	-- Opaque warm amber lantern glow (controlled emission)
+	-- Archetype 4 (moving-safe): Warm amber lantern glass with subtle slow flicker
 	ensureMaterial({
 		Name = "AmberLantern",
 		Pipeline = "Opaque",
@@ -130,7 +225,10 @@ function VitreousMaterials.EnsureDefined()
 			roughnessVal = 0.24,
 			metallicVal = 0.10,
 			emissiveStrength = 0.95,
-			inkColor = Color.new(0.05, 0.04, 0.03),
+			archetype = 4.0,
+			useObjectSpace = 1.0,
+			detailStrength = 0.50,
+			inkColor = refinedInk,
 			inkWeight = 1.0,
 		},
 		Surface = {
@@ -144,7 +242,7 @@ function VitreousMaterials.EnsureDefined()
 		},
 	})
 
-	-- Opaque cel-shaded luminous quartz core (interactive pop: refined 1.35px ink outline)
+	-- Object-space luminous quartz core (1.25px outline, zero texture swim on carried/hovering relics)
 	ensureMaterial({
 		Name = "QuartzCoreSolid",
 		Pipeline = "Opaque",
@@ -158,8 +256,11 @@ function VitreousMaterials.EnsureDefined()
 			roughnessVal = 0.18,
 			metallicVal = 0.12,
 			emissiveStrength = 0.72,
-			inkColor = Color.new(0.03, 0.06, 0.09),
-			inkWeight = 1.35,
+			archetype = 0.0,
+			useObjectSpace = 1.0,
+			detailStrength = 0.35,
+			inkColor = refinedInk,
+			inkWeight = 1.25,
 		},
 		Surface = {
 			Tint = Color.fromRGB(56, 217, 200),
@@ -172,7 +273,7 @@ function VitreousMaterials.EnsureDefined()
 		},
 	})
 
-	-- Opaque dark sentinel core with refined 1.35px ink outline
+	-- Object-space dark Sentinel core (1.25px outline, zero texture swim while patrolling/chasing)
 	ensureMaterial({
 		Name = "SentinelCoreCel",
 		Pipeline = "Opaque",
@@ -186,8 +287,11 @@ function VitreousMaterials.EnsureDefined()
 			roughnessVal = 0.26,
 			metallicVal = 0.22,
 			emissiveStrength = 0.08,
-			inkColor = Color.new(0.03, 0.05, 0.08),
-			inkWeight = 1.35,
+			archetype = 0.0,
+			useObjectSpace = 1.0,
+			detailStrength = 0.45,
+			inkColor = refinedInk,
+			inkWeight = 1.25,
 		},
 		Surface = {
 			Tint = Color.fromRGB(18, 24, 34),
@@ -196,7 +300,7 @@ function VitreousMaterials.EnsureDefined()
 		},
 	})
 
-	-- Translucent animated crystal energy shader (Fresnel rim + pulsing bands + contact glow)
+	-- Translucent animated crystal energy shader (facet shimmer + Fresnel + rising veins + depth contact glow)
 	ensureMaterial({
 		Name = "LuminousQuartz",
 		Pipeline = "Transparent",
@@ -205,9 +309,9 @@ function VitreousMaterials.EnsureDefined()
 		Faces = "Both",
 		Params = {
 			glowColor = Color.new(0.22, 0.85, 0.78),
-			glowStrength = 1.15,
+			glowStrength = 1.12,
 			faceAlpha = 0.28,
-			rimSharpness = 2.5,
+			rimSharpness = 2.4,
 			bandSpacing = 1.5,
 			bandSpeed = 0.9,
 			fadeDistance = 0.75,
@@ -227,7 +331,7 @@ function VitreousMaterials.EnsureDefined()
 		Faces = "Both",
 		Params = {
 			glowColor = Color.new(0.18, 0.84, 0.86),
-			glowStrength = 1.0,
+			glowStrength = 1.05,
 			faceAlpha = 0.32,
 			rimSharpness = 2.4,
 			bandSpacing = 1.8,
@@ -240,7 +344,7 @@ function VitreousMaterials.EnsureDefined()
 		},
 	})
 
-	-- Deep volumetric optical Glass Tide ocean water (1800x44x1800)
+	-- Deep volumetric optical Glass Tide ocean water (1800x44x1800, M2 spec calibrated)
 	ensureMaterial({
 		Name = "GlassTideOcean",
 		Pipeline = "Water",
@@ -250,12 +354,12 @@ function VitreousMaterials.EnsureDefined()
 			RoughnessMult = 0.06,
 		},
 		Water = {
-			Absorption = Vector3.new(0.22, 0.06, 0.03),
+			Absorption = Vector3.new(0.24, 0.07, 0.035),
 			DepthScale = 0.45,
-			Refraction = 0.35,
-			FoamScale = 1.6,
-			FoamDepth = 1.8,
-			FlowSpeed = 0.32,
+			Refraction = 0.28,
+			FoamScale = 1.5,
+			FoamDepth = 1.4,
+			FlowSpeed = 0.30,
 			FlowScale = 16.0,
 			WaveAmplitude = 0.28,
 			WaveScale = 22.0,
@@ -285,18 +389,20 @@ function VitreousMaterials.ApplyArenaMaterials()
 		-- Calibrate PointLights for moody overcast twilight: warm welcoming Keeper's Dock, dim atmospheric ruins
 		if ent.Light ~= nil then
 			if startsWith(ent.Name, "DockLanternLight") then
-				ent.Light = { LightColor = Color.new(1.0, 0.72, 0.34), Intensity = 10.5, Range = 32 }
+				ent.Light = { LightColor = Color.new(1.0, 0.72, 0.34), Intensity = 14.0, Range = 34 }
 			elseif ent.Name == "BenchLampLight" then
-				ent.Light = { LightColor = Color.new(1.0, 0.74, 0.36), Intensity = 8.0, Range = 18 }
+				ent.Light = { LightColor = Color.new(1.0, 0.74, 0.36), Intensity = 10.0, Range = 20 }
 			elseif ent.Name == "DockBellLight" then
-				ent.Light = { LightColor = Color.new(1.0, 0.70, 0.30), Intensity = 6.0, Range = 26 }
+				ent.Light = { LightColor = Color.new(1.0, 0.70, 0.30), Intensity = 9.0, Range = 28 }
 			elseif ent.Name == "DeliveryPadLight" then
 				ent.Light = { LightColor = Color.new(0.22, 0.90, 0.86), Intensity = 6.5, Range = 18 }
 			elseif startsWith(ent.Name, "VaultPocketLight") then
 				ent.Light = { LightColor = Color.new(0.18, 0.82, 0.84), Intensity = 4.2, Range = 20 }
+			elseif ent.Name == "AbyssalLight_1" then
+				ent.Light = { LightColor = Color.new(0.22, 0.94, 0.96), Intensity = 36.0, Range = 24 }
 			elseif startsWith(ent.Name, "QuartzLight_") or startsWith(ent.Name, "AstrolabeLight_") or ent.Name == "HeartLight_1" then
 				ent.Light = { LightColor = Color.new(0.22, 0.90, 0.88), Intensity = 4.5, Range = 14 }
-			elseif ent.Name == "SentinelLight" then
+			elseif startsWith(ent.Name, "SentinelLight") then
 				ent.Light = { LightColor = Color.new(0.20, 0.90, 0.88), Intensity = 6.0, Range = 16 }
 			elseif ent.Name == "UpperArchLight" or ent.Name == "MidArchLight" then
 				ent.Light = { LightColor = Color.new(0.26, 0.56, 0.64), Intensity = 2.2, Range = 20 }
@@ -312,7 +418,7 @@ function VitreousMaterials.ApplyArenaMaterials()
 		local name = ent.Name
 		if name == "GlassTideWater" then
 			ent.Material = "GlassTideOcean"
-			ent.Color = Color.new(0.22, 0.78, 0.88)
+			ent.Color = Color.new(0.14, 0.56, 0.66)
 			ent.Transparency = { Transparency = 0.0 }
 			ent.Anchored = true
 			ent.Trigger = false
@@ -324,34 +430,72 @@ function VitreousMaterials.ApplyArenaMaterials()
 		elseif startsWith(name, "Barnacle_") or startsWith(name, "RockCluster_") then
 			ent.Material = "BarnacleStone"
 			appliedCount += 1
+		elseif startsWith(name, "DockPlank_")
+			or startsWith(name, "DockBeam_")
+			or startsWith(name, "DockPiling_")
+			or startsWith(name, "DockBarrel_")
+			or startsWith(name, "DockRope_")
+			or startsWith(name, "BenchAwning")
+			or name == "DockMuseumDisplay"
+			or startsWith(name, "MuseumShelf_")
+		then
+			ent.Material = "DockTimber"
+			appliedCount += 1
 		elseif startsWith(name, "QuartzAura_")
 			or startsWith(name, "AstrolabeAura_")
 			or startsWith(name, "HeartAura_")
+			or startsWith(name, "AbyssalAura_")
 			or startsWith(name, "BeaconBeam_")
+			or name == "ChimneySkylightShaft"
 		then
 			ent.Material = "LuminousQuartz"
 			appliedCount += 1
 		elseif startsWith(name, "QuartzCore_")
 			or startsWith(name, "BrassAstrolabe_")
 			or startsWith(name, "HorologistHeart_")
+			or startsWith(name, "AbyssalCore_")
+			or name == "MuseumTrophy_QuartzCore"
+			or name == "MuseumTrophy_HorologistHeart"
+			or name == "MuseumTrophy_AbyssalCore"
 			or startsWith(name, "VaultCrystal_")
+			or startsWith(name, "CavernCrystal_")
 			or startsWith(name, "PadFrame")
+			or startsWith(name, "DeliveryPylonCap_")
 			or name == "DockDeliveryPad"
 			or name == "BenchHoloTablet"
-			or name == "SentinelEyeCore"
+			or startsWith(name, "SentinelEyeCore")
 		then
 			ent.Material = "QuartzCoreSolid"
 			appliedCount += 1
-		elseif startsWith(name, "DockLanternBulb_") or name == "DockBellClapper" or name == "BenchLampBulb" then
+		elseif startsWith(name, "DockLanternBulb_")
+			or name == "DockBellClapper"
+			or name == "BenchLampBulb"
+		then
 			ent.Material = "AmberLantern"
+			appliedCount += 1
+		elseif contains(name, "AstrolabeRing")
+			or contains(name, "HeartBrassCage")
+			or contains(name, "AbyssalBrassCage")
+			or name == "MuseumTrophy_BrassAstrolabe"
+		then
+			ent.Material = "WeatheredBrassMoving"
 			appliedCount += 1
 		elseif contains(name, "Brass")
 			or contains(name, "GearRim")
 			or contains(name, "GearSpoke")
-			or contains(name, "AstrolabeRing")
-			or contains(name, "HeartBrassCage")
+			or contains(name, "BuriedGear")
+			or contains(name, "GrappleRing")
+			or name == "ChimneyGrappleAnchor"
+			or name == "AbyssalPedestalTrim"
+			or contains(name, "VaultAstrolabeArc")
 			or startsWith(name, "DockBollard_")
 			or startsWith(name, "DockChain_")
+			or startsWith(name, "ChainLoop_")
+			or startsWith(name, "DeliveryPylon_")
+			or startsWith(name, "BeaconTripodLeg_")
+			or startsWith(name, "MuseumTrim_")
+			or startsWith(name, "BenchAwningPost_")
+			or startsWith(name, "BarrelHoop_")
 			or name == "HeartPedestalTrim"
 			or name == "BenchLampPost"
 			or startsWith(name, "BeaconCollar_")
@@ -364,19 +508,19 @@ function VitreousMaterials.ApplyArenaMaterials()
 		then
 			ent.Material = "WeatheredBrass"
 			appliedCount += 1
-		elseif name == "SentinelObsidianCore"
-			or name == "SentinelRibUpper"
-			or name == "SentinelRibLower"
+		elseif startsWith(name, "SentinelObsidianCore")
+			or startsWith(name, "SentinelRibUpper")
+			or startsWith(name, "SentinelRibLower")
 		then
 			ent.Material = "SentinelCoreCel"
 			appliedCount += 1
-		elseif name == "SentinelHead" then
+		elseif startsWith(name, "SentinelHead") then
 			ent.Transparency = { Transparency = 0 }
 			ent.Material = "QuartzCoreSolid"
 			appliedCount += 1
-		elseif name == "CoralSentinel_1"
-			or name == "SentinelAura"
-			or name == "SentinelLowerCrystal"
+		elseif startsWith(name, "CoralSentinel_")
+			or startsWith(name, "SentinelAura")
+			or startsWith(name, "SentinelLowerCrystal")
 			or startsWith(name, "SentinelShoulder")
 			or startsWith(name, "SentinelAntler")
 		then
@@ -386,9 +530,9 @@ function VitreousMaterials.ApplyArenaMaterials()
 			ent.Material = "WetObsidian"
 			if name == "KeepersDock" or name == "UpperWalkway" or name == "MidCourtyard" or name == "DeepVault" then
 				ent.Color = Color.new(0.17, 0.22, 0.29)
-			elseif contains(name, "Ramp") then
+			elseif contains(name, "Ramp") or startsWith(name, "RampStepTrim_") then
 				ent.Color = Color.new(0.22, 0.28, 0.36)
-			elseif startsWith(name, "ObsidianMonolith") then
+			elseif startsWith(name, "ObsidianMonolith") or startsWith(name, "VaultChamberMono_") then
 				ent.Color = Color.new(0.14, 0.18, 0.24)
 			else
 				ent.Color = Color.new(0.16, 0.21, 0.28)
@@ -399,11 +543,11 @@ function VitreousMaterials.ApplyArenaMaterials()
 
 	local baseplate = World.FindDescendant("Baseplate")
 	if baseplate then
-		baseplate.Material = "WetObsidian"
-		baseplate.Color = Color.new(0.08, 0.14, 0.18)
+		baseplate.Material = "AbyssalSeabed"
+		baseplate.Color = Color.new(0.05, 0.10, 0.14)
 	end
 
-	print(string.format("[GlassTide] VitreousMaterials (refined 1.0-1.35px ink + SeaMoss/BarnacleStone + optical water) applied to %d surfaces", appliedCount))
+	print(string.format("[GlassTide] VitreousMaterials (M2 5-archetype cel + #081116 1.0-1.25px ink + optical water) applied to %d surfaces", appliedCount))
 end
 
 return VitreousMaterials

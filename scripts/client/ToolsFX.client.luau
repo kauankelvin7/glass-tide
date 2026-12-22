@@ -3,6 +3,7 @@
 -- and lightweight procedural visual FX (expanding shockwave sphere, brass/cyan grapple tether).
 
 local TideConfig = require("../shared/TideConfig")
+local LobbyHUD = require("./LobbyHUD.client")
 
 local currentGrappleMaxRange = TideConfig.TOOLS.GrappleMaxRange
 
@@ -216,7 +217,7 @@ end)
 
 -- Input bindings for [F] Lantern, [R] Resonance Pulse, [G] Brass Grapple
 Input.Pressed:Connect(function(inputName, isRepeat)
-	if isRepeat or Input.CaptureText then
+	if isRepeat or Input.CaptureText or LobbyHUD.IsGameplayBlocked() then
 		return
 	end
 	if inputName == "F" then

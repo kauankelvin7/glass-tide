@@ -7,6 +7,7 @@
 -- Note: UIVector.new uses (scaleX, scaleY, pointsX, pointsY).
 
 local TideConfig = require("../shared/TideConfig")
+local LobbyHUD = require("./LobbyHUD.client")
 
 -- Palette
 local OBSIDIAN_BG = Color.fromRGB(13, 16, 20, 1)         -- #0D1014
@@ -208,9 +209,9 @@ local onboardingPanel = World.Spawn({
 	Parent = hudRoot,
 	Visible = true,
 	UIRect = {
-		Position = UIVector.new(0, 0, 20, 304),
+		Position = UIVector.new(0, 1, 20, -112),
 		Size = UIVector.fromPoints(346, 86),
-		AnchorPoint = Vector2.new(0, 0),
+		AnchorPoint = Vector2.new(0, 1),
 	},
 	UIPanel = { Color = OBSIDIAN_BG, Opacity = 0.78 },
 	UIBorder = { Color = CYAN_ACCENT, Width = 1.2, Opacity = 0.55 },
@@ -266,7 +267,7 @@ local toastPanel = World.Spawn({
 	Visible = false,
 	UIGroupOpacity = 0,
 	UIRect = {
-		Position = UIVector.new(0.5, 0, 0, 84),
+		Position = UIVector.new(0.5, 0, 0, 110),
 		Size = UIVector.fromPoints(468, 44),
 		AnchorPoint = Vector2.new(0.5, 0),
 	},
@@ -801,6 +802,7 @@ for idx, def in upgradeDefs do
 		Name = "RowBuyBtn_" .. def.id,
 		Parent = row,
 		UIButton = true,
+		UICursor = { Shape = "Pointer" },
 		UIRect = {
 			Position = UIVector.new(1, 0.5, -12, 0),
 			Size = UIVector.fromPoints(128, 36),
@@ -903,6 +905,8 @@ end
 local function setBenchOpen(open: boolean)
 	benchOpen = open
 	benchModal.Visible = open
+	LobbyHUD.SetShopOpen(open)
+	Net.Send(TideConfig.Net.ShopModalState, { open = open })
 	if open then
 		benchFeedbackLabel.UITextSource = { Text = "PRESS [E] OR [ESC] TO CLOSE" }
 		benchFeedbackLabel.UITextStyle = { Color = TEXT_MUTED }
@@ -961,7 +965,7 @@ local function showToast(text: string, kind: string)
 end
 
 local function updatePromptDisplay()
-	if benchOpen then
+	if benchOpen or LobbyHUD.IsTitleOpen() then
 		promptPanel.Visible = false
 		return
 	end
@@ -1148,13 +1152,35 @@ Net.On(TideConfig.Net.ProfileSync, function(data)
 	profileLevels.Lantern = data.lantern
 
 	shardsValueLabel.UITextSource = { Text = tostring(profileShards) }
-	-- Zero-wall onboarding auto-hides after the player's first extraction
-	onboardingPanel.Visible = (profileExtractions < 1)
+	-- Zero-wall onboarding auto-hides after the player's first extraction or while Title Overlay is open
+	onboardingPanel.Visible = (profileExtractions < 1) and not LobbyHUD.IsTitleOpen()
 
 	if benchOpen then
 		refreshBenchUI()
 	end
 end)
+
+Net.On(TideConfig.Net.MatchState, function(_data)
+	local titleOpen = LobbyHUD.IsTitleOpen()
+	topPanel.Visible = not titleOpen
+	bottomPanel.Visible = not titleOpen
+	toolBarPanel.Visible = not titleOpen
+	onboardingPanel.Visible = (profileExtractions < 1) and not titleOpen
+	if titleOpen then
+		promptPanel.Visible = false
+		if benchOpen then
+			setBenchOpen(false)
+		end
+	end
+end)
+
+-- Hide gameplay HUD bars initially while Title Overlay is visible
+if LobbyHUD.IsTitleOpen() then
+	topPanel.Visible = false
+	bottomPanel.Visible = false
+	toolBarPanel.Visible = false
+	onboardingPanel.Visible = false
+end
 
 Net.On(TideConfig.Net.ShopResult, function(data)
 	benchFeedbackLabel.UITextSource = { Text = data.message }
@@ -1208,6 +1234,10 @@ Input.Pressed:Connect(function(inputName, isRepeat)
 	if isRepeat or Input.CaptureText then
 		return
 	end
+	-- Ignore all gameplay input while Title Overlay is open
+	if LobbyHUD.IsTitleOpen() then
+		return
+	end
 	if inputName == "Escape" then
 		if benchOpen then
 			setBenchOpen(false)
@@ -1232,6 +1262,9 @@ Input.Pressed:Connect(function(inputName, isRepeat)
 			Net.Send(TideConfig.Net.Interact, { action = "toggle" })
 		end
 	elseif inputName == "Q" then
+		if benchOpen then
+			return
+		end
 		print("[GlassTide] Client key pressed: Q -> sending Interact(drop)")
 		Net.Send(TideConfig.Net.Interact, { action = "drop" })
 	end

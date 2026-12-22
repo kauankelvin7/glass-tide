@@ -1,6 +1,6 @@
 {
 	"name":	"GlassTide",
-	"next_row":	"0000000000000019",
+	"next_row":	"0000000000000023",
 	"assets":	{
 		"220000000000000e":	{
 			"type":	"audio",
@@ -51,6 +51,41 @@
 			"type":	"audio",
 			"path":	"assets/audio/ocean_ambient.ogg",
 			"checksum":	"fnv1a:6068ae0e8533db4b"
+		},
+		"220000000000001c":	{
+			"type":	"audio",
+			"path":	"assets/audio/bell_1st.ogg",
+			"checksum":	"fnv1a:bf7e85a38c584d65"
+		},
+		"220000000000001d":	{
+			"type":	"audio",
+			"path":	"assets/audio/bell_3rd.ogg",
+			"checksum":	"fnv1a:7164f262257b3425"
+		},
+		"220000000000001e":	{
+			"type":	"audio",
+			"path":	"assets/audio/relic_drop.ogg",
+			"checksum":	"fnv1a:9510464d8bc940fe"
+		},
+		"220000000000001f":	{
+			"type":	"audio",
+			"path":	"assets/audio/relic_deliver.ogg",
+			"checksum":	"fnv1a:c1c1e09abf330879"
+		},
+		"2200000000000020":	{
+			"type":	"audio",
+			"path":	"assets/audio/sentinel_alert.ogg",
+			"checksum":	"fnv1a:ccfe1346cbddd5d9"
+		},
+		"2200000000000021":	{
+			"type":	"audio",
+			"path":	"assets/audio/sentinel_stun.ogg",
+			"checksum":	"fnv1a:fd55c01d3dc11f40"
+		},
+		"2200000000000022":	{
+			"type":	"audio",
+			"path":	"assets/audio/ui_click.ogg",
+			"checksum":	"fnv1a:6b510d9693bf3fff"
 		},
 		"2400000000000001":	{
 			"type":	"script",
@@ -116,6 +151,21 @@
 			"type":	"script",
 			"path":	"scripts/client/SoundFX.client.luau",
 			"checksum":	"fnv1a:279739fa0566f880"
+		},
+		"2400000000000019":	{
+			"type":	"script",
+			"path":	"scripts/client/CavernZone.client.luau",
+			"checksum":	"fnv1a:8a684b781b09e905"
+		},
+		"240000000000001a":	{
+			"type":	"script",
+			"path":	"scripts/systems/MatchFlow.server.luau",
+			"checksum":	"fnv1a:04c84017709b214a"
+		},
+		"240000000000001b":	{
+			"type":	"script",
+			"path":	"scripts/client/LobbyHUD.client.luau",
+			"checksum":	"fnv1a:faaa057a39d68964"
 		}
 	}
 }

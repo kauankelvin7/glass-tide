@@ -1,6 +1,7 @@
 --!strict
--- Glass Tide (v0.7) — Server-authoritative player persistence via Luduvo's native Store API.
--- Wraps all Store calls in pcall with safe in-memory fallback for offline/local Studio runs.
+-- Glass Tide (v1.0 M4) — Server-authoritative player persistence via Luduvo's native Store API.
+-- Preserves existing 'GlassTide_PlayerData_v1' saves (never wipes!), adding RunsCompleted,
+-- BestHaul, and RelicsDiscovered with safe defaults in sanitizeProfile.
 
 local TideConfig = require("../shared/TideConfig")
 
@@ -13,10 +14,20 @@ export type UpgradeLevels = {
 	Lantern: number,
 }
 
+export type RelicsDiscovered = {
+	QuartzCore: boolean,
+	BrassAstrolabe: boolean,
+	HorologistHeart: boolean,
+	AbyssalCore: boolean,
+}
+
 export type PlayerProfile = {
 	GlassShards: number,
 	TotalExtractions: number,
 	BeaconsLit: number,
+	RunsCompleted: number,
+	BestHaul: number,
+	RelicsDiscovered: RelicsDiscovered,
 	Upgrades: UpgradeLevels,
 }
 
@@ -32,6 +43,14 @@ local function defaultProfile(): PlayerProfile
 		GlassShards = 0,
 		TotalExtractions = 0,
 		BeaconsLit = 0,
+		RunsCompleted = 0,
+		BestHaul = 0,
+		RelicsDiscovered = {
+			QuartzCore = false,
+			BrassAstrolabe = false,
+			HorologistHeart = false,
+			AbyssalCore = false,
+		},
 		Upgrades = {
 			Harness = 0,
 			Grapple = 0,
@@ -63,6 +82,14 @@ local function sanitizeProfile(raw: any): PlayerProfile
 	prof.GlassShards = sanitizeNumber(raw.GlassShards, 0)
 	prof.TotalExtractions = sanitizeNumber(raw.TotalExtractions, 0)
 	prof.BeaconsLit = sanitizeNumber(raw.BeaconsLit, 0)
+	prof.RunsCompleted = sanitizeNumber(raw.RunsCompleted, 0)
+	prof.BestHaul = sanitizeNumber(raw.BestHaul, 0)
+	if type(raw.RelicsDiscovered) == "table" then
+		prof.RelicsDiscovered.QuartzCore = raw.RelicsDiscovered.QuartzCore == true
+		prof.RelicsDiscovered.BrassAstrolabe = raw.RelicsDiscovered.BrassAstrolabe == true
+		prof.RelicsDiscovered.HorologistHeart = raw.RelicsDiscovered.HorologistHeart == true
+		prof.RelicsDiscovered.AbyssalCore = raw.RelicsDiscovered.AbyssalCore == true
+	end
 	if type(raw.Upgrades) == "table" then
 		local maxLv = TideConfig.MAX_UPGRADE_LEVEL
 		prof.Upgrades.Harness = sanitizeNumber(raw.Upgrades.Harness, 0, maxLv)
@@ -105,6 +132,12 @@ function PlayerData.Sync(player: Entity)
 		shards = prof.GlassShards,
 		totalExtractions = prof.TotalExtractions,
 		beaconsLit = prof.BeaconsLit,
+		runsCompleted = prof.RunsCompleted,
+		bestHaul = prof.BestHaul,
+		discQuartz = prof.RelicsDiscovered.QuartzCore,
+		discAstrolabe = prof.RelicsDiscovered.BrassAstrolabe,
+		discHeart = prof.RelicsDiscovered.HorologistHeart,
+		discAbyssal = prof.RelicsDiscovered.AbyssalCore,
 		harness = prof.Upgrades.Harness,
 		grapple = prof.Upgrades.Grapple,
 		pulse = prof.Upgrades.Pulse,
@@ -127,6 +160,14 @@ function PlayerData.Save(player: Entity): boolean
 			GlassShards = prof.GlassShards,
 			TotalExtractions = prof.TotalExtractions,
 			BeaconsLit = prof.BeaconsLit,
+			RunsCompleted = prof.RunsCompleted,
+			BestHaul = prof.BestHaul,
+			RelicsDiscovered = {
+				QuartzCore = prof.RelicsDiscovered.QuartzCore,
+				BrassAstrolabe = prof.RelicsDiscovered.BrassAstrolabe,
+				HorologistHeart = prof.RelicsDiscovered.HorologistHeart,
+				AbyssalCore = prof.RelicsDiscovered.AbyssalCore,
+			},
 			Upgrades = {
 				Harness = prof.Upgrades.Harness,
 				Grapple = prof.Upgrades.Grapple,
@@ -164,10 +205,12 @@ function PlayerData.Load(player: Entity): PlayerProfile
 			if raw ~= nil then
 				prof = sanitizeProfile(raw)
 				print(string.format(
-					"[GlassTide] PlayerData loaded %s: shards=%d extractions=%d beacons=%d (H=%d G=%d P=%d L=%d)",
+					"[GlassTide] PlayerData loaded %s: shards=%d extractions=%d runs=%d best=%d beacons=%d (H=%d G=%d P=%d L=%d)",
 					player.Name,
 					prof.GlassShards,
 					prof.TotalExtractions,
+					prof.RunsCompleted,
+					prof.BestHaul,
 					prof.BeaconsLit,
 					prof.Upgrades.Harness,
 					prof.Upgrades.Grapple,
@@ -233,13 +276,43 @@ function PlayerData.AddShards(player: Entity, amount: number, reason: string?): 
 	return prof.GlassShards
 end
 
-function PlayerData.RecordExtraction(player: Entity, shardReward: number): (number, number)
+function PlayerData.AddCrewShare(player: Entity, amount: number): number
+	if amount <= 0 then
+		return PlayerData.GetShards(player)
+	end
+	local prof = PlayerData.GetProfile(player)
+	prof.GlassShards += math.floor(amount)
+	PlayerData.Sync(player)
+	PlayerData.Save(player)
+	return prof.GlassShards
+end
+
+function PlayerData.RecordExtraction(player: Entity, shardReward: number, tier: string?): (number, number)
 	local prof = PlayerData.GetProfile(player)
 	prof.GlassShards += math.floor(shardReward)
 	prof.TotalExtractions += 1
+	if tier == "QuartzCore" then
+		prof.RelicsDiscovered.QuartzCore = true
+	elseif tier == "BrassAstrolabe" then
+		prof.RelicsDiscovered.BrassAstrolabe = true
+	elseif tier == "HorologistHeart" then
+		prof.RelicsDiscovered.HorologistHeart = true
+	elseif tier == "AbyssalCore" then
+		prof.RelicsDiscovered.AbyssalCore = true
+	end
 	PlayerData.Sync(player)
 	PlayerData.Save(player)
 	return prof.GlassShards, prof.TotalExtractions
+end
+
+function PlayerData.RecordRunFinished(player: Entity, runShardsEarned: number)
+	local prof = PlayerData.GetProfile(player)
+	prof.RunsCompleted += 1
+	if runShardsEarned > prof.BestHaul then
+		prof.BestHaul = math.floor(runShardsEarned)
+	end
+	PlayerData.Sync(player)
+	PlayerData.Save(player)
 end
 
 function PlayerData.RecordBeaconLit(player: Entity): number
@@ -300,21 +373,18 @@ function PlayerData.Init()
 
 	openStore()
 
-	-- Load any players already present
 	for _, player in Players.All() do
 		task.spawn(function()
 			PlayerData.Load(player)
 		end)
 	end
 
-	-- Load on join
 	Component.User.Added:Connect(function(player: Entity)
 		task.spawn(function()
 			PlayerData.Load(player)
 		end)
 	end)
 
-	-- Save and clean up on leave
 	Component.User.Removed:Connect(function(player: Entity)
 		PlayerData.Save(player)
 		profiles[player] = nil

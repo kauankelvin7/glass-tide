@@ -7,6 +7,7 @@ local TideConfig = require("../shared/TideConfig")
 local LootCarry = require("./LootCarry.server")
 local SentinelAI = require("./SentinelAI.server")
 local PlayerData = require("./PlayerData.server")
+local MatchFlow = require("./MatchFlow.server")
 
 local Tools = {}
 
@@ -16,6 +17,7 @@ type ActiveGrapple = {
 	elapsed: number,
 	duration: number,
 	arcHeight: number,
+	verticalVault: boolean,
 }
 
 local started = false
@@ -28,6 +30,7 @@ local grappleCooldownByPlayer: { [Entity]: number } = {}
 local activeGrapples: { [Entity]: ActiveGrapple } = {}
 local lastSentKeyByPlayer: { [Entity]: string } = {}
 local flickeringByPlayer: { [Entity]: boolean } = {}
+local savedWalkSpeedForShop: { [Entity]: number } = {}
 
 local function getAvatar(player: Entity): Entity?
 	if not player:IsAlive() then
@@ -38,6 +41,25 @@ local function getAvatar(player: Entity): Entity?
 		return av
 	end
 	return nil
+end
+
+function Tools.SetShopLocked(player: Entity, locked: boolean)
+	local av = getAvatar(player)
+	if not av or not av.Locomotion then
+		return
+	end
+	if locked then
+		if savedWalkSpeedForShop[player] == nil then
+			savedWalkSpeedForShop[player] = av.Locomotion.WalkSpeed
+		end
+		av.Locomotion = { WalkSpeed = 0 }
+	else
+		local prev = savedWalkSpeedForShop[player]
+		if prev ~= nil then
+			av.Locomotion = { WalkSpeed = prev }
+			savedWalkSpeedForShop[player] = nil
+		end
+	end
 end
 
 local function distance3(a: Vector3, b: Vector3): number
@@ -71,6 +93,15 @@ local function getLanternRanges(lanternLv: number): (number, number)
 	return spotRange, fillRange
 end
 
+local LANTERN_SPOT_COLOR = Color.new(1.0, 0.74, 0.36)
+local LANTERN_FILL_COLOR = Color.new(1.0, 0.70, 0.34)
+
+local function stripLanternCollision(ent: Entity)
+	if ent.Collider ~= nil then
+		ent:Remove(Component.Collider)
+	end
+end
+
 function Tools.RefreshLanternStats(player: Entity)
 	local lanternLv = PlayerData.GetUpgradeLevel(player, "Lantern")
 	local spotRange, fillRange = getLanternRanges(lanternLv)
@@ -79,16 +110,16 @@ function Tools.RefreshLanternStats(player: Entity)
 	local spot = lanternSpotByPlayer[player]
 	if spot and spot:IsAlive() then
 		spot.Light = {
-			LightColor = Color.new(0.72, 0.96, 0.92),
+			LightColor = LANTERN_SPOT_COLOR,
 			Intensity = TideConfig.TOOLS.LanternSpotIntensity,
 			Range = spotRange,
 		}
-		spot.SpotCone = { InnerAngle = 0.48, OuterAngle = 0.92 }
+		spot.SpotCone = { InnerAngle = 0.46, OuterAngle = 0.90 }
 	end
 	local fill = lanternFillByPlayer[player]
 	if fill and fill:IsAlive() then
 		fill.Light = {
-			LightColor = Color.new(0.62, 0.95, 0.90),
+			LightColor = LANTERN_FILL_COLOR,
 			Intensity = TideConfig.TOOLS.LanternFillIntensity,
 			Range = fillRange,
 		}
@@ -113,99 +144,95 @@ local function destroyLantern(player: Entity)
 	lanternFillByPlayer[player] = nil
 end
 
--- Physically attaches the brass-and-cyan lantern prop directly to player.Avatar's Right Arm
--- (NEVER floating in world space!) and attaches steady forward SpotLight + PointLight fill to Avatar.
+-- M1 Handheld Lantern (~0.35 x 0.60 x 0.35): brass carry ring, stepped cap, 4 cage ribs,
+-- warm quartz core, brass base. Spawned WITHOUT Anchored and WITHOUT Collider so it
+-- natively inherits Right Arm's dynamic walk/run/jump transform (per M0 API_NOTES).
 local function buildHandheldLantern(player: Entity, av: Entity, spotRange: number, fillRange: number)
 	destroyLantern(player)
 
 	local rightArm = av:FindDescendant("Right Arm")
 	local holdParent = if rightArm and rightArm:IsAlive() then rightArm else av
+	-- Positioned at the right hand bottom/front so the carry ring meets the hand cleanly
 	local holdLocalPos = if rightArm and rightArm:IsAlive()
-		then Vector3.new(0.0, -1.02, -0.34)
-		else Vector3.new(1.15, 0.15, -0.55)
+		then Vector3.new(0.0, -1.42, -0.26)
+		else Vector3.new(0.72, 0.10, -0.68)
 
-	-- Compact brass lantern base physically parented to Right Arm (strictly non-collidable, NO Collider)
+	local brassColor = Color.new(0.78, 0.56, 0.24)
+
+	-- Brass base (root of the lantern model, object-space brass so texture never swims)
 	local root = World.Spawn({
 		Name = "HandheldLantern_" .. player.Name,
 		Parent = holdParent,
 		Shape = "Box",
-		Size = Vector3.new(0.42, 0.12, 0.42),
+		Size = Vector3.new(0.34, 0.08, 0.34),
 		LocalPosition = holdLocalPos,
 		LocalRotation = Rotation.Identity,
-		Anchored = true,
-		Trigger = true,
 		ShadowOff = true,
-		Color = Color.new(0.76, 0.56, 0.24),
-		Material = "WeatheredBrass",
+		Color = brassColor,
+		Material = "WeatheredBrassMoving",
 	})
+	stripLanternCollision(root)
 
-	-- Glowing cyan glass core
-	World.Spawn({
-		Name = "LanternCore",
-		Parent = root,
-		Shape = "Box",
-		Size = Vector3.new(0.32, 0.46, 0.32),
-		LocalPosition = Vector3.new(0, -0.28, 0),
-		Anchored = true,
-		Trigger = true,
-		ShadowOff = true,
-		Color = Color.new(0.36, 0.98, 0.94),
-		Material = "QuartzCoreSolid",
-	})
+	local function addLanternPart(name: string, size: Vector3, localPos: Vector3, color: Color, mat: string)
+		local part = World.Spawn({
+			Name = name,
+			Parent = root,
+			Shape = "Box",
+			Size = size,
+			LocalPosition = localPos,
+			LocalRotation = Rotation.Identity,
+			ShadowOff = true,
+			Color = color,
+			Material = mat,
+		})
+		stripLanternCollision(part)
+		return part
+	end
 
-	-- Brass bottom rim under glass core
-	World.Spawn({
-		Name = "LanternBottomCap",
-		Parent = root,
-		Shape = "Box",
-		Size = Vector3.new(0.46, 0.10, 0.46),
-		LocalPosition = Vector3.new(0, -0.56, 0),
-		Anchored = true,
-		Trigger = true,
-		ShadowOff = true,
-		Color = Color.new(0.76, 0.56, 0.24),
-		Material = "WeatheredBrass",
-	})
+	-- Warm amber-gold quartz core
+	addLanternPart("LanternCore", Vector3.new(0.22, 0.32, 0.22), Vector3.new(0, 0.20, 0), Color.new(1.0, 0.80, 0.42), "AmberLantern")
 
-	-- Brass handle bar gripping into the hand
-	World.Spawn({
-		Name = "LanternHandle",
-		Parent = root,
-		Shape = "Box",
-		Size = Vector3.new(0.08, 0.22, 0.34),
-		LocalPosition = Vector3.new(0, 0.14, 0),
-		Anchored = true,
-		Trigger = true,
-		ShadowOff = true,
-		Color = Color.new(0.76, 0.56, 0.24),
-		Material = "WeatheredBrass",
-	})
+	-- 4 thin brass cage ribs around the core
+	addLanternPart("LanternRib_FL", Vector3.new(0.04, 0.34, 0.04), Vector3.new(-0.14, 0.20, -0.14), brassColor, "WeatheredBrassMoving")
+	addLanternPart("LanternRib_FR", Vector3.new(0.04, 0.34, 0.04), Vector3.new(0.14, 0.20, -0.14), brassColor, "WeatheredBrassMoving")
+	addLanternPart("LanternRib_BL", Vector3.new(0.04, 0.34, 0.04), Vector3.new(-0.14, 0.20, 0.14), brassColor, "WeatheredBrassMoving")
+	addLanternPart("LanternRib_BR", Vector3.new(0.04, 0.34, 0.04), Vector3.new(0.14, 0.20, 0.14), brassColor, "WeatheredBrassMoving")
 
-	-- Steady forward directional SpotLight parented to Avatar (carves cleanly through misty ruins)
+	-- Stepped brass cap (lower + upper tiers)
+	addLanternPart("LanternCapLower", Vector3.new(0.35, 0.07, 0.35), Vector3.new(0, 0.39, 0), brassColor, "WeatheredBrassMoving")
+	addLanternPart("LanternCapUpper", Vector3.new(0.24, 0.06, 0.24), Vector3.new(0, 0.455, 0), brassColor, "WeatheredBrassMoving")
+
+	-- Brass carry ring gripping into the hand
+	addLanternPart("LanternCarryRing", Vector3.new(0.16, 0.11, 0.05), Vector3.new(0, 0.535, 0), brassColor, "WeatheredBrassMoving")
+
+	-- Warm amber-gold forward SpotLight parented to Avatar (steady aim, no Anchored).
+	-- Luduvo SpotLight emits along local -Y; +84 deg around X aims forward (-Z) tilted 6 deg down.
 	local spot = World.Spawn({
 		Name = "LanternSpotLight_" .. player.Name,
 		Parent = av,
-		LocalPosition = Vector3.new(0.95, 0.30, -0.75),
-		LocalRotation = Rotation.fromEuler(Vector3.new(-6, 0, 0)),
+		LocalPosition = Vector3.new(0.85, 0.35, -0.75),
+		LocalRotation = Rotation.fromEuler(Vector3.new(84, 0, 0)),
+		Size = Vector3.new(0.5, 0.5, 0.5),
 		Light = {
-			LightColor = Color.new(0.72, 0.96, 0.92),
+			LightColor = LANTERN_SPOT_COLOR,
 			Intensity = TideConfig.TOOLS.LanternSpotIntensity,
 			Range = spotRange,
 		},
 		SpotCone = {
-			InnerAngle = 0.48,
-			OuterAngle = 0.92,
+			InnerAngle = 0.44,
+			OuterAngle = 0.86,
 		},
 		LightShadowOff = true,
 	})
 
-	-- Soft warm-cyan PointLight fill illuminating immediate footing
+	-- Warm local PointLight fill illuminating immediate footing
 	local fill = World.Spawn({
 		Name = "LanternFillLight_" .. player.Name,
 		Parent = av,
-		LocalPosition = Vector3.new(0.85, 0.25, -0.50),
+		LocalPosition = Vector3.new(0.80, 0.20, -0.55),
+		Size = Vector3.new(0.5, 0.5, 0.5),
 		Light = {
-			LightColor = Color.new(0.62, 0.95, 0.90),
+			LightColor = LANTERN_FILL_COLOR,
 			Intensity = TideConfig.TOOLS.LanternFillIntensity,
 			Range = fillRange,
 		},
@@ -217,7 +244,7 @@ local function buildHandheldLantern(player: Entity, av: Entity, spotRange: numbe
 	lanternFillByPlayer[player] = fill
 
 	print(string.format(
-		"[GlassTide] Handheld Lantern attached to %s (%s)",
+		"[GlassTide] Handheld Lantern attached to %s (%s, non-anchored, 9 parts)",
 		player.Name,
 		holdParent.Name
 	))
@@ -264,7 +291,7 @@ local function firePulse(player: Entity)
 	end
 
 	local pulseLv = PlayerData.GetUpgradeLevel(player, "Pulse")
-	local stunDuration, cooldown = TideConfig.GetPulseStats(pulseLv)
+	local stunDuration, cooldown, pulseRadius = TideConfig.GetPulseStats(pulseLv)
 
 	local origin = av.Position
 	pulseCooldownByPlayer[player] = cooldown
@@ -273,31 +300,27 @@ local function firePulse(player: Entity)
 		originX = origin.X,
 		originY = origin.Y,
 		originZ = origin.Z,
-		radius = TideConfig.TOOLS.PulseRadius,
+		radius = pulseRadius,
 	})
 
-	local stunnedAny = false
-	local sentinelPos = SentinelAI.GetPosition()
-	if sentinelPos then
-		local dist = distance3(origin, sentinelPos)
-		if dist <= TideConfig.TOOLS.PulseRadius then
-			if SentinelAI.Stun(stunDuration, player) then
-				stunnedAny = true
-				Net.SendAll(TideConfig.Net.Alert, {
-					text = string.format("SENTINEL STUNNED — %.1fs", stunDuration),
-					kind = "extract",
-				})
-			end
-		end
+	local stunnedCount = SentinelAI.StunInRadius(origin, pulseRadius, stunDuration, player)
+	if stunnedCount > 0 then
+		Net.SendAll(TideConfig.Net.Alert, {
+			text = if stunnedCount > 1
+				then string.format("%d SENTINELS STUNNED — %.1fs", stunnedCount, stunDuration)
+				else string.format("SENTINEL STUNNED — %.1fs", stunDuration),
+			kind = "extract",
+		})
 	end
 
 	print(string.format(
-		"[GlassTide] Tool [R] Resonance Pulse fired by %s (Lv%d, stun=%.1fs, cd=%.1fs, stunnedSentinel=%s)",
+		"[GlassTide] Tool [R] Resonance Pulse fired by %s (Lv%d, rad=%.0fu, stun=%.1fs, cd=%.1fs, stunnedCount=%d)",
 		player.Name,
 		pulseLv,
+		pulseRadius,
 		stunDuration,
 		cooldown,
-		tostring(stunnedAny)
+		stunnedCount
 	))
 	pushToolState(player, true)
 end
@@ -361,13 +384,27 @@ local function fireGrapple(player: Entity, data: { hitX: number, hitY: number, h
 	local dy = anchor.Y - startPos.Y
 	local dz = anchor.Z - startPos.Z
 	local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
-	local pullback = math.min(2.0, dist * 0.25)
-	local factor = if dist > 0.1 then (dist - pullback) / dist else 0
-	local targetPos = Vector3.new(
-		startPos.X + dx * factor,
-		startPos.Y + dy * factor + 2.2,
-		startPos.Z + dz * factor
-	)
+	local verticalVault = dy > 6.0
+	local targetPos: Vector3
+	if verticalVault then
+		-- Upward grapple (escape chimney / high grapple rings): climb shaft high above ring first, then vault cleanly onto top ledge
+		local hLen = math.sqrt(dx * dx + dz * dz)
+		local nx = if hLen > 0.05 then dx / hLen else 0
+		local nz = if hLen > 0.05 then dz / hLen else -1
+		targetPos = Vector3.new(
+			anchor.X + nx * 3.0,
+			anchor.Y + 3.0,
+			anchor.Z + nz * 3.0
+		)
+	else
+		local pullback = math.min(2.0, dist * 0.25)
+		local factor = if dist > 0.1 then (dist - pullback) / dist else 0
+		targetPos = Vector3.new(
+			startPos.X + dx * factor,
+			startPos.Y + dy * factor + 2.2,
+			startPos.Z + dz * factor
+		)
+	end
 
 	grappleCooldownByPlayer[player] = cooldown
 	activeGrapples[player] = {
@@ -376,6 +413,7 @@ local function fireGrapple(player: Entity, data: { hitX: number, hitY: number, h
 		elapsed = 0,
 		duration = duration,
 		arcHeight = arcHeight,
+		verticalVault = verticalVault,
 	}
 
 	Net.SendAll(TideConfig.Net.GrappleFX, {
@@ -414,10 +452,9 @@ local function updateLanternFlicker(player: Entity, clock: number)
 	end
 
 	local radius = TideConfig.LANTERN_WARNING_RADIUS
-	local sentinelPos = SentinelAI.GetPosition()
-	local dist = if sentinelPos then distance3(av.Position, sentinelPos) else math.huge
+	local dist = SentinelAI.GetNearestActiveDistance(av.Position)
 
-	if dist >= radius or SentinelAI.IsStunned() then
+	if dist >= radius then
 		if flickeringByPlayer[player] then
 			flickeringByPlayer[player] = nil
 			Tools.RefreshLanternStats(player)
@@ -431,7 +468,7 @@ local function updateLanternFlicker(player: Entity, clock: number)
 	local factor = 1 - math.min(0.5, 0.2 + closeness * 0.5) * wave
 	local spotRange = getLanternRanges(PlayerData.GetUpgradeLevel(player, "Lantern"))
 	spot.Light = {
-		LightColor = Color.new(0.72, 0.96, 0.92),
+		LightColor = LANTERN_SPOT_COLOR,
 		Intensity = TideConfig.TOOLS.LanternSpotIntensity * factor,
 		Range = spotRange,
 	}
@@ -448,6 +485,9 @@ function Tools.Init()
 	started = true
 
 	Net.On(TideConfig.Net.ToolAction, function(player: Entity, data)
+		if not MatchFlow.CanUseGameplayInputs(player) then
+			return
+		end
 		if data.tool == "lantern" then
 			setLantern(player, not (lanternOnByPlayer[player] == true))
 		elseif data.tool == "pulse" then
@@ -461,6 +501,7 @@ function Tools.Init()
 		destroyLantern(player)
 		lanternOnByPlayer[player] = nil
 		flickeringByPlayer[player] = nil
+		savedWalkSpeedForShop[player] = nil
 	end)
 
 	print("[GlassTide] Tools initialized ([F] Handheld Lantern, [R] Resonance Pulse, [G] Brass Grapple — upgrade scaling enabled)")
@@ -517,12 +558,26 @@ function Tools.Init()
 				g.elapsed += dt
 				local t = math.clamp(g.elapsed / g.duration, 0, 1)
 				local ease = 1 - (1 - t) * (1 - t)
-				local arcY = math.sin(t * math.pi) * g.arcHeight
-				local pos = Vector3.new(
-					g.startPos.X + (g.targetPos.X - g.startPos.X) * ease,
-					g.startPos.Y + (g.targetPos.Y - g.startPos.Y) * ease + arcY,
-					g.startPos.Z + (g.targetPos.Z - g.startPos.Z) * ease
-				)
+				local pos: Vector3
+				if g.verticalVault then
+					-- Climb straight up the open shaft to clear ceiling & ring first, then glide horizontally onto the exit ledge
+					local yT = math.clamp(t / 0.58, 0, 1)
+					local yEase = 1 - (1 - yT) * (1 - yT)
+					local hT = math.clamp((t - 0.55) / 0.45, 0, 1)
+					local hEase = hT * hT * (3 - 2 * hT)
+					pos = Vector3.new(
+						g.startPos.X + (g.targetPos.X - g.startPos.X) * hEase,
+						g.startPos.Y + (g.targetPos.Y - g.startPos.Y) * yEase,
+						g.startPos.Z + (g.targetPos.Z - g.startPos.Z) * hEase
+					)
+				else
+					local arcY = math.sin(t * math.pi) * g.arcHeight
+					pos = Vector3.new(
+						g.startPos.X + (g.targetPos.X - g.startPos.X) * ease,
+						g.startPos.Y + (g.targetPos.Y - g.startPos.Y) * ease + arcY,
+						g.startPos.Z + (g.targetPos.Z - g.startPos.Z) * ease
+					)
+				end
 				av:MoveTo(pos)
 				if t >= 1 then
 					activeGrapples[player] = nil
