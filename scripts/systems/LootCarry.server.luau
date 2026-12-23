@@ -21,6 +21,7 @@ type RelicRecord = {
 	restPos: Vector3,
 	phaseOffset: number,
 	carrier: Entity?,
+	sentinelId: string?,
 	delivered: boolean,
 }
 
@@ -182,6 +183,7 @@ local function registerRelics()
 				restPos = ent.Position,
 				phaseOffset = i * 1.15,
 				carrier = nil,
+				sentinelId = nil,
 				delivered = false,
 			}
 			totalFound += 1
@@ -242,7 +244,7 @@ local function findNearestAvailableRelic(pos: Vector3, maxRange: number?): (Reli
 	local closestAnyDist: number? = nil
 
 	for _, rec in relics do
-		if not rec.delivered and rec.carrier == nil and rec.entity:IsAlive() and rec.entity.Position then
+		if not rec.delivered and rec.carrier == nil and rec.sentinelId == nil and rec.entity:IsAlive() and rec.entity.Position then
 			local d = distance3(pos, rec.entity.Position)
 			if closestAnyDist == nil or d < closestAnyDist then
 				closestAnyDist = d
@@ -366,6 +368,164 @@ function LootCarry.ForceDrop(player: Entity): boolean
 	return LootCarry.DropRelic(player, nil)
 end
 
+-- v1.4.0 Clean Server Relic-Take Hooks for Stage 1 Sentinels & Scattered Foraging Cubes
+-- Strictly safe: never delivered (Y <= -10), never player-carried, never stolen from another Sentinel,
+-- disables hover-reset override while locked, updates restPos continuously, keeps badColliders = 0.
+local function resolveRelicRecord(relic: Entity | string): RelicRecord?
+	if typeof(relic) == "string" then
+		return relics[relic]
+	end
+	for _, rec in relics do
+		if rec.entity == relic then
+			return rec
+		end
+	end
+	return nil
+end
+
+local function distanceXZ(a: Vector3, b: Vector3): number
+	local dx = a.X - b.X
+	local dz = a.Z - b.Z
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+function LootCarry.GetRelicPosition(relicName: string): Vector3?
+	local rec = relics[relicName]
+	if rec and rec.entity:IsAlive() and rec.entity.Position then
+		return rec.entity.Position
+	end
+	return nil
+end
+
+function LootCarry.GetRelicEntity(relicName: string): Entity?
+	local rec = relics[relicName]
+	if rec and rec.entity:IsAlive() then
+		return rec.entity
+	end
+	return nil
+end
+
+function LootCarry.GetRelocatableRelic(originPos: Vector3, maxZ: number?, excludeNames: { [string]: boolean }?): (Entity?, string?, Vector3?)
+	local limitZ = maxZ or 95.0
+	local bestRec: RelicRecord? = nil
+	local bestScore = math.huge
+	for name, rec in relics do
+		if not rec.delivered
+			and rec.carrier == nil
+			and rec.sentinelId == nil
+			and rec.restPos.Y > -10
+			and rec.entity:IsAlive()
+			and rec.entity.Position
+		then
+			if excludeNames and excludeNames[name] then
+				continue
+			end
+			local rp = rec.restPos
+			if rp.Z >= limitZ then
+				continue
+			end
+			local dXZ = distanceXZ(originPos, rp)
+			-- Prioritize front/mid crystals closest to The Keeper's Dock (lowest Z), breaking ties by XZ distance
+			local score = rp.Z + dXZ * 0.12
+			if score < bestScore then
+				bestScore = score
+				bestRec = rec
+			end
+		end
+	end
+	if bestRec then
+		return bestRec.entity, bestRec.name, bestRec.restPos
+	end
+	return nil, nil, nil
+end
+
+function LootCarry.SentinelTakeRelic(relic: Entity | string, sentinelId: string): boolean
+	local rec = resolveRelicRecord(relic)
+	if not rec or rec.delivered or rec.carrier ~= nil or rec.restPos.Y <= -10 or not rec.entity:IsAlive() then
+		return false
+	end
+	if rec.sentinelId ~= nil and rec.sentinelId ~= sentinelId then
+		return false
+	end
+	rec.sentinelId = sentinelId
+	-- Ensure relic lives in world space (not parented to an Avatar) with badColliders = 0
+	local worldParent = rec.origParent or World.FindDescendant("GlassTideArena")
+	if worldParent and worldParent:IsAlive() and rec.entity.Parent ~= worldParent then
+		rec.entity.Parent = worldParent
+	end
+	disableSolidCollisionTree(rec.entity)
+	rec.entity.Visible = true
+	print(string.format(
+		"[GlassTide] LootCarry.SentinelTakeRelic SUCCESS: %s locked %s (pos=(%.1f,%.1f,%.1f), badCol=0)",
+		sentinelId, rec.name, rec.restPos.X, rec.restPos.Y, rec.restPos.Z
+	))
+	return true
+end
+
+function LootCarry.SentinelMoveRelic(relic: Entity | string, worldPos: Vector3, rot: Rotation?)
+	local rec = resolveRelicRecord(relic)
+	if not rec or rec.sentinelId == nil or not rec.entity:IsAlive() then
+		return
+	end
+	rec.restPos = worldPos
+	rec.entity.Position = worldPos
+	if rot ~= nil then
+		rec.entity.Rotation = rot
+	end
+end
+
+function LootCarry.SentinelDropRelic(relic: Entity | string, dryGroundPos: Vector3): boolean
+	local rec = resolveRelicRecord(relic)
+	if not rec or rec.sentinelId == nil then
+		return false
+	end
+	local owner = rec.sentinelId
+	local safePos = if dryGroundPos.Y > -10 then dryGroundPos else rec.spawnPos
+	rec.sentinelId = nil
+	rec.carrier = nil
+	rec.restPos = safePos
+	if rec.entity:IsAlive() then
+		detachCarriedToWorld(rec, safePos, rec.spawnRot)
+		rec.entity.Visible = true
+	end
+	print(string.format(
+		"[GlassTide] LootCarry.SentinelDropRelic: %s released %s at (%.1f,%.1f,%.1f) [badCol=0, pickable=true]",
+		owner, rec.name, safePos.X, safePos.Y, safePos.Z
+	))
+	return true
+end
+
+-- Backwards-compatible wrappers delegating to the v1.4.0 Sentinel hooks
+function LootCarry.FindRelocatableRelic(pos: Vector3, maxRange: number?, maxZ: number?): (string?, Vector3?)
+	local ent, name, rp = LootCarry.GetRelocatableRelic(pos, maxZ or 999.0, nil)
+	if not ent or not name or not rp then
+		return nil, nil
+	end
+	if maxRange ~= nil and distanceXZ(pos, rp) > maxRange then
+		return nil, nil
+	end
+	return name, rp
+end
+
+function LootCarry.ClaimRelicForSentinel(sentinelRoot: Entity, relicName: string): boolean
+	return LootCarry.SentinelTakeRelic(relicName, sentinelRoot.Name)
+end
+
+function LootCarry.MoveSentinelRelic(sentinelRoot: Entity, relicName: string, pos: Vector3, rot: Rotation)
+	local rec = relics[relicName]
+	if rec and rec.sentinelId == sentinelRoot.Name then
+		LootCarry.SentinelMoveRelic(relicName, pos, rot)
+	end
+end
+
+function LootCarry.ReleaseRelicFromSentinel(sentinelRoot: Entity, relicName: string, dropPos: Vector3): boolean
+	local rec = relics[relicName]
+	if rec and rec.sentinelId == sentinelRoot.Name then
+		return LootCarry.SentinelDropRelic(relicName, dropPos)
+	end
+	return false
+end
+
 local function tryPickup(player: Entity): boolean
 	if carryingByPlayer[player] ~= nil then
 		print(string.format("[GlassTide] Pickup ignored: %s is already carrying %s", player.Name, carryingByPlayer[player]))
@@ -464,6 +624,7 @@ function LootCarry.RespawnAllRelics()
 
 	for _, rec in relics do
 		rec.carrier = nil
+		rec.sentinelId = nil
 		rec.delivered = false
 		rec.restPos = rec.spawnPos
 		if rec.entity:IsAlive() then
@@ -568,7 +729,7 @@ function LootCarry.Init()
 
 			-- Gentle hover/bob & slow rotation on uncarried relics + D13 out-of-bounds rescue (Y < -10)
 			for _, rec in relics do
-				if not rec.delivered and rec.carrier == nil and rec.entity:IsAlive() then
+				if not rec.delivered and rec.carrier == nil and rec.sentinelId == nil and rec.entity:IsAlive() then
 					if rec.restPos.Y < -10 then
 						rec.restPos = rec.spawnPos
 						print(string.format("[GlassTide] D13 OOB rescue: %s returned to pedestal", rec.name))

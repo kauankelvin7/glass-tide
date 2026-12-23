@@ -13,7 +13,59 @@ export type StageId = "STAGE_1" | "STAGE_2"
 
 local started = false
 local stageByPlayer: { [Entity]: StageId } = {}
+local deadByPlayer: { [Entity]: boolean } = {}
+local respawnProtectUntil: { [Entity]: number } = {}
 local portalUnlocked = false
+
+function StageFlow.IsPlayerDead(player: Entity): boolean
+	return deadByPlayer[player] == true
+end
+
+function StageFlow.HasRespawnProtect(player: Entity): boolean
+	return os.clock() < (respawnProtectUntil[player] or 0)
+end
+
+function StageFlow.MarkPlayerDead(player: Entity, reason: "water" | "sentinel" | "stalker")
+	if not player:IsAlive() or deadByPlayer[player] then
+		return
+	end
+	deadByPlayer[player] = true
+	local av = player.Avatar
+	if av and av:IsAlive() and av.Locomotion ~= nil then
+		av.Locomotion = { WalkSpeed = 0 }
+	end
+	Net.SendTo(player, TideConfig.Net.PlayerDeath, {
+		reason = reason,
+		duration = 0,
+	})
+	print(string.format("[GlassTide] StageFlow: %s marked DEAD (reason=%s, awaiting [RESTART])", player.Name, reason))
+end
+
+local function respawnPlayer(player: Entity)
+	if not player:IsAlive() then
+		return
+	end
+	deadByPlayer[player] = nil
+	respawnProtectUntil[player] = os.clock() + TideConfig.SPAWN_PROTECT_SECONDS + 0.5
+	local inStage2 = (stageByPlayer[player] == "STAGE_2")
+	local dest = if inStage2 then TideConfig.STAGE2_SPAWN_POS else TideConfig.DOCK_SPAWN_POS
+	local walkSpd = if inStage2 then TideConfig.STAGE2_WALK_SPEED else 16.0
+	local av = player.Avatar
+	if av and av:IsAlive() then
+		av:MoveTo(dest)
+		if av.Locomotion ~= nil then
+			av.Locomotion = { WalkSpeed = walkSpd }
+		end
+	end
+	Net.SendAll(TideConfig.Net.PlayerSpawnedFX, {
+		playerId = player.Name or "",
+		x = dest.X,
+		y = dest.Y,
+		z = dest.Z,
+		isStage2 = inStage2,
+	})
+	print(string.format("[GlassTide] StageFlow: %s RESTARTED from GAME OVER -> %s (stage=%s)", player.Name, tostring(dest), StageFlow.GetStage(player)))
+end
 
 local onEnterStage2Cb: ((player: Entity) -> ())? = nil
 local onLeaveStage2Cb: ((player: Entity) -> ())? = nil
@@ -132,6 +184,13 @@ function StageFlow.EnterStage2(player: Entity, fromPortal: boolean?)
 	end
 
 	Net.SendTo(player, TideConfig.Net.StageState, { stage = "STAGE_2" })
+	Net.SendAll(TideConfig.Net.PlayerSpawnedFX, {
+		playerId = player.Name or "",
+		x = TideConfig.STAGE2_SPAWN_POS.X,
+		y = TideConfig.STAGE2_SPAWN_POS.Y,
+		z = TideConfig.STAGE2_SPAWN_POS.Z,
+		isStage2 = true,
+	})
 	local enterCb = onEnterStage2Cb
 	if enterCb then
 		enterCb(player)
@@ -162,6 +221,13 @@ function StageFlow.ReturnToStage1(player: Entity)
 	end
 
 	Net.SendTo(player, TideConfig.Net.StageState, { stage = "STAGE_1" })
+	Net.SendAll(TideConfig.Net.PlayerSpawnedFX, {
+		playerId = player.Name or "",
+		x = TideConfig.DOCK_SPAWN_POS.X,
+		y = TideConfig.DOCK_SPAWN_POS.Y,
+		z = TideConfig.DOCK_SPAWN_POS.Z,
+		isStage2 = false,
+	})
 	print(string.format("[GlassTide] StageFlow: %s returned to STAGE_1 (Keeper's Dock)", player.Name))
 
 	if wasStage2 then
@@ -215,6 +281,10 @@ function StageFlow.Init()
 		end
 	end)
 
+	Net.On(TideConfig.Net.RestartRequest, function(player: Entity)
+		respawnPlayer(player)
+	end)
+
 	Component.User.Added:Connect(function(player: Entity)
 		stageByPlayer[player] = "STAGE_1"
 		task.spawn(function()
@@ -228,6 +298,8 @@ function StageFlow.Init()
 	Component.User.Removed:Connect(function(player: Entity)
 		local was2 = (stageByPlayer[player] == "STAGE_2")
 		stageByPlayer[player] = nil
+		deadByPlayer[player] = nil
+		respawnProtectUntil[player] = nil
 		if was2 then
 			checkStage2Empty()
 		end

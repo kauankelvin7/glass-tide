@@ -12,6 +12,7 @@ local TideConfig = require("../shared/TideConfig")
 local PixelIcons = require("./PixelIcons.client")
 local PixelUI = require("./PixelUI.client")
 local LobbyHUD = require("./LobbyHUD.client")
+local SpawnFX = require("./SpawnFX.client")
 
 local WHITE = Color.new(1, 1, 1, 1)
 
@@ -48,6 +49,17 @@ local SOUNDS = {
 	stalker_footsteps = "2449958197289549914",
 	stalker_jumpscare = "2449958197289549915",
 	pulse_reflect_glitch = "2449958197289549916",
+	sentinel_shatter = "2449958197289549924",
+	sentinel_reform = "2449958197289549925",
+	arcade_hover = "2449958197289549926",
+	arcade_click = "2449958197289549927",
+	arcade_start = "2449958197289549928",
+	arcade_back = "2449958197289549929",
+	gameover_sad = "2449958197289549931",
+	sentinel_throw = "2449958197289549932",
+	sentinel_shock_hit = "2449958197289549933",
+	player_spawn_retro = "2449958197289549934",
+	arcade_poweron = "2449958197289549936",
 }
 
 local muted = false
@@ -58,6 +70,8 @@ local alarmEntRef: Entity? = nil
 local alarmPlaying = false
 local stage2ChaseEntRef: Entity? = nil
 local stage2ChasePlaying = false
+local gameOverEntRef: Entity? = nil
+local gameOverPlaying = false
 local currentStage = "STAGE_1"
 local stage2ChaseActive = false
 local stunLoops: { [string]: Entity } = {}
@@ -221,6 +235,24 @@ local cavAmbEnt = World.Spawn({
 })
 cavernAmbientEntRef = cavAmbEnt
 
+-- Melancholic looping Game Over music (ONLY plays while GAME OVER screen is open!)
+local existingGO = World.FindDescendant("GlassTideGameOverMusic")
+if existingGO and existingGO:IsAlive() then
+	existingGO:Destroy()
+end
+local goEnt = World.Spawn({
+	Name = "GlassTideGameOverMusic",
+	Sound = {
+		SoundId = SOUNDS.gameover_sad,
+		Volume = 0,
+		PlaybackSpeed = 1.0,
+		Looped = true,
+	},
+})
+gameOverEntRef = goEnt
+
+local GAMEOVER_MUSIC_VOL = 0.72
+
 local currentWaterY = 20.0
 local lastSubmerged = false
 local currentPhase = "EBB"
@@ -238,25 +270,28 @@ local function stopAllStunLoops()
 	end
 end
 
+local lobbyPreviewStage: number? = nil
+
 local function updateCavernAmbientLoop()
 	local ent = cavernAmbientEntRef
 	if not ent or not ent:IsAlive() or not ent.Sound then
 		return
 	end
-	local shouldPlay = (currentStage == "STAGE_2")
+	local shouldPlay = (currentStage == "STAGE_2") or (lobbyPreviewStage == 2)
 	if shouldPlay then
-		ent.Sound = { Volume = if muted then 0 else CAVERN_AMBIENT_VOL, PlaybackSpeed = 1.0 }
+		local vol = if muted then 0 elseif lobbyPreviewStage == 2 then 0.68 else CAVERN_AMBIENT_VOL
+		ent.Sound = { Volume = vol, PlaybackSpeed = 1.0 }
 		if not cavernAmbientPlaying then
 			cavernAmbientPlaying = true
 			ent.Sound:Play()
-			print("[GlassTide] Stage 2 rock-cracking cavern_ambient.ogg STARTED")
+			print("[GlassTide] cavern_ambient.ogg STARTED" .. (if lobbyPreviewStage == 2 then " (Lobby Stage 2 preview)" else ""))
 		end
 	else
 		if cavernAmbientPlaying then
 			cavernAmbientPlaying = false
 			ent.Sound:Stop()
 			ent.Sound = { Volume = 0 }
-			print("[GlassTide] Stage 2 cavern_ambient.ogg STOPPED")
+			print("[GlassTide] cavern_ambient.ogg STOPPED")
 		end
 	end
 end
@@ -313,9 +348,14 @@ local function updateAlarmState()
 end
 
 local function updateMuteVolumes()
+	local goEnt2 = gameOverEntRef
+	if goEnt2 and goEnt2:IsAlive() and goEnt2.Sound then
+		goEnt2.Sound = { Volume = if (muted or not gameOverPlaying) then 0 else GAMEOVER_MUSIC_VOL }
+	end
 	if ambientEntRef and ambientEntRef:IsAlive() and ambientEntRef.Sound then
-		local oceanVol = if muted or currentStage ~= "STAGE_1"
+		local oceanVol = if muted or lobbyPreviewStage == 2 or currentStage ~= "STAGE_1"
 			then 0
+			elseif lobbyPreviewStage == 1 then 0.65
 			elseif lastSubmerged then SUBMERGED_OCEAN_VOL
 			else SURFACE_OCEAN_VOL
 		ambientEntRef.Sound = { Volume = oceanVol }
@@ -547,6 +587,104 @@ Net.On(TideConfig.Net.Alert, function(data)
 	end
 end)
 
-print("[GlassTide] SoundFX v1.2.2 initialized (27 OGG assets: Stage 1 + Stage 2 rock-cracking cavern_ambient + chase SFX)")
+Net.On(TideConfig.Net.SentinelSFX, function(data)
+	if muted then
+		return
+	end
+	local id = SOUNDS[data.sfx]
+	if not id or id == "" then
+		return
+	end
+	Audio.PlayAt(id, Vector3.new(data.x, data.y, data.z), { Volume = 0.85, Bus = "SFX", RollOffMinDistance = 12, RollOffMaxDistance = 95 })
+end)
 
-return true
+local SoundFX = {}
+
+function SoundFX.IsMuted(): boolean
+	return muted
+end
+
+function SoundFX.PlayArcade(kind: "hover" | "click" | "start" | "back" | "poweron")
+	if muted then
+		return
+	end
+	if kind == "hover" then
+		playSfx(SOUNDS.arcade_hover, 0.36, 1.0, "UI")
+	elseif kind == "click" then
+		playSfx(SOUNDS.arcade_click, 0.56, 1.0, "UI")
+	elseif kind == "start" then
+		playSfx(SOUNDS.arcade_start, 0.72, 1.0, "UI")
+	elseif kind == "back" then
+		playSfx(SOUNDS.arcade_back, 0.48, 1.0, "UI")
+	elseif kind == "poweron" then
+		playSfx(SOUNDS.arcade_poweron, 0.68, 1.0, "UI")
+	end
+	print("[GlassTide] ArcadeSFX: " .. kind)
+end
+
+function SoundFX.SetGameOverMusic(active: boolean)
+	gameOverPlaying = active
+	local ent = gameOverEntRef
+	if not ent or not ent:IsAlive() or not ent.Sound then
+		return
+	end
+	if active then
+		stopAllStunLoops()
+		if alarmEntRef and alarmEntRef:IsAlive() and alarmEntRef.Sound then
+			alarmEntRef.Sound:Stop()
+			alarmPlaying = false
+		end
+		if stage2ChaseEntRef and stage2ChaseEntRef:IsAlive() and stage2ChaseEntRef.Sound then
+			stage2ChaseEntRef.Sound:Stop()
+			stage2ChasePlaying = false
+		end
+		if ambientEntRef and ambientEntRef:IsAlive() and ambientEntRef.Sound then
+			ambientEntRef.Sound = { Volume = 0 }
+		end
+		if cavernAmbientEntRef and cavernAmbientEntRef:IsAlive() and cavernAmbientEntRef.Sound then
+			cavernAmbientEntRef.Sound = { Volume = 0 }
+		end
+		ent.Sound = { Volume = if muted then 0 else GAMEOVER_MUSIC_VOL, PlaybackSpeed = 1.0 }
+		ent.Sound:Play()
+		print("[GlassTide] GameOverMusic STARTED (gameover_sad.ogg looping)")
+	else
+		ent.Sound:Stop()
+		ent.Sound = { Volume = 0 }
+		updateMuteVolumes()
+		print("[GlassTide] GameOverMusic STOPPED")
+	end
+end
+
+function SoundFX.PlaySpawnRetro(pos: Vector3, isLocal: boolean)
+	if muted then
+		return
+	end
+	if isLocal then
+		Audio.Play(SOUNDS.player_spawn_retro, { Volume = 0.72, PlaybackSpeed = 1.0, Bus = "SFX" })
+	else
+		Audio.PlayAt(SOUNDS.player_spawn_retro, pos, { Volume = 0.65, Bus = "SFX", RollOffMinDistance = 12, RollOffMaxDistance = 85 })
+	end
+	print(string.format("[GlassTide] SpawnSFX: player_spawn_retro.ogg played (local=%s)", tostring(isLocal)))
+end
+
+function SoundFX.SetLobbyPreviewAudio(stageNum: number?, playStinger: boolean?)
+	lobbyPreviewStage = stageNum
+	if stageNum == 2 and playStinger and not muted then
+		Audio.Play(SOUNDS.stalker_roar, { Volume = 0.72, PlaybackSpeed = 0.94, Bus = "SFX" })
+		print("[GlassTide] LobbyPreview: Stage 2 stalker_roar.ogg stinger + cavern_ambient.ogg")
+	elseif stageNum == 1 then
+		print("[GlassTide] LobbyPreview: Stage 1 ocean_ambient.ogg")
+	elseif stageNum == nil then
+		print("[GlassTide] LobbyPreview: stopped")
+	end
+	updateMuteVolumes()
+end
+
+LobbyHUD.BindArcadeSFX(SoundFX.PlayArcade)
+LobbyHUD.BindLobbyPreviewAudio(SoundFX.SetLobbyPreviewAudio)
+LobbyHUD.BindGameOverMusic(SoundFX.SetGameOverMusic)
+SpawnFX.BindPlayAudio(SoundFX.PlaySpawnRetro)
+
+print("[GlassTide] SoundFX v1.4.1 initialized (dynamic per-stage arcade preview audio + 36 OGG assets)")
+
+return SoundFX

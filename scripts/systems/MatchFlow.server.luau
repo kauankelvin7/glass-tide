@@ -138,6 +138,15 @@ local function startExpedition()
 	for _, p in Players.All() do
 		if p:IsAlive() then
 			inExpeditionByPlayer[p] = true
+			local av = p.Avatar
+			local sp = if av and av:IsAlive() and av.Position then av.Position else TideConfig.DOCK_SPAWN_POS
+			Net.SendAll(TideConfig.Net.PlayerSpawnedFX, {
+				playerId = p.Name or "",
+				x = sp.X,
+				y = sp.Y,
+				z = sp.Z,
+				isStage2 = StageFlow.IsInStage2(p),
+			})
 		end
 	end
 

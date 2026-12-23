@@ -67,6 +67,12 @@ TideConfig.STAGE2_BLACKOUT_SECONDS = 30.0
 TideConfig.STAGE2_HIDE_CRATE_RADIUS = 5.4
 TideConfig.STAGE2_WALK_SPEED = 16.0
 TideConfig.STAGE2_SPRINT_SPEED = 23.2 -- ~1.45x base walk speed with [Left Shift]
+TideConfig.SPRINT_SPEED_MULT = 1.45
+TideConfig.STAMINA_MAX = 100.0
+TideConfig.STAMINA_DRAIN_PER_SEC = 22.0
+TideConfig.STAMINA_REGEN_PER_SEC = 20.0
+TideConfig.STAMINA_REGEN_DELAY = 0.75
+TideConfig.STAMINA_EXHAUST_RECOVER = 20.0
 TideConfig.STAGE2_JUMP_POWER = 0.0 -- Jump completely disabled inside Stage 2
 TideConfig.STAGE1_DEFAULT_JUMP_POWER = 50.0
 TideConfig.STAGE2_GLITCH_SECONDS = 10.0
@@ -102,8 +108,11 @@ TideConfig.STAGE2_HIDE_CRATES = {
 TideConfig.STAGE2_STALKER = {
 	LightFreezeRange = 42.0,
 	LightFreezeDot = 0.72,
-	StalkSpeed = 11.8,
-	EnragedSpeed = 14.2,
+	StalkPatrolSpeed = 9.0,
+	StalkSpeed = 13.8,
+	AggroTelegraphSeconds = 1.0,
+	EnragedSpeed = 18.0,
+	EnragedRoarDelay = 3.0,
 	KillRadius = 3.6,
 	SpawnProtect = 2.0,
 	HissCooldown = 2.6,
@@ -494,8 +503,19 @@ TideConfig.Net = {
 		vaultLit = false,
 	}),
 	PlayerDeath = Net.ToClients("GlassTide_PlayerDeath", {
-		reason = "water", -- "water" | "sentinel"
-		duration = 1.2,
+		reason = "water", -- "water" | "sentinel" | "stalker"
+		duration = 0,
+	}),
+	RestartRequest = Net.ToServer("GlassTide_RestartRequest"),
+	PlayerShocked = Net.ToClients("GlassTide_PlayerShocked", {
+		duration = 3.0,
+	}),
+	PlayerSpawnedFX = Net.ToClients("GlassTide_PlayerSpawnedFX", {
+		playerId = "",
+		x = 0,
+		y = 0,
+		z = 0,
+		isStage2 = false,
 	}),
 	SentinelStunState = Net.ToClients("GlassTide_SentinelStun", {
 		sentinelId = "",
@@ -507,6 +527,12 @@ TideConfig.Net = {
 	SentinelChase = Net.ToClients("GlassTide_SentinelChase", {
 		chased = false,
 		dist = 999,
+	}),
+	SentinelSFX = Net.ToClients("GlassTide_SentinelSFX", {
+		sfx = "",
+		x = 0,
+		y = 0,
+		z = 0,
 	}),
 	StageState = Net.ToClients("GlassTide_StageState", {
 		stage = "STAGE_1", -- "STAGE_1" | "STAGE_2"
@@ -547,6 +573,13 @@ TideConfig.Net = {
 	}),
 	SprintState = Net.ToServer("GlassTide_SprintState", {
 		sprinting = false,
+	}),
+	StaminaState = Net.ToClients("GlassTide_StaminaState", {
+		stamina = 100.0,
+		maxStamina = 100.0,
+		sprinting = false,
+		exhausted = false,
+		infinite = false,
 	}),
 	Stage2Cleared = Net.ToClients("GlassTide_Stage2Cleared", {
 		bonusShards = 250,

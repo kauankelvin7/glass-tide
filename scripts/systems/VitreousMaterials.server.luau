@@ -417,6 +417,36 @@ function VitreousMaterials.EnsureDefined()
 		},
 	})
 
+	-- Subtle deep amethyst-indigo decorative cavern crystals (sparkles faintly without brightening blackout!)
+	ensureMaterial({
+		Name = "CavernAmethystDecor",
+		Pipeline = "Opaque",
+		Shader = "vitreous_cel",
+		Params = {
+			shadeColor = Color.new(0.28, 0.16, 0.44),
+			bands = 2.0,
+			rimColor = Color.new(0.55, 0.34, 0.85),
+			rimStrength = 0.22,
+			rimSharpness = 2.4,
+			roughnessVal = 0.26,
+			metallicVal = 0.15,
+			emissiveStrength = 0.22,
+			archetype = 4.0,
+			useObjectSpace = 1.0,
+			detailStrength = 0.18,
+			inkColor = refinedInk,
+			inkWeight = 0.0,
+		},
+		Surface = {
+			Tint = Color.fromRGB(108, 68, 168),
+			RoughnessMult = 0.26,
+		},
+		Emission = {
+			Tint = Color.fromRGB(88, 52, 148),
+			Intensity = 0.28,
+		},
+	})
+
 	-- Object-space luminous cyan porthole visor for Bell-Diver brass diving helmet
 	ensureMaterial({
 		Name = "DiverVisorGlass",
@@ -829,8 +859,12 @@ function VitreousMaterials.ApplyArenaMaterials()
 				or startsWith(name, "WallCrystalSub_")
 				or startsWith(name, "CrystalSpireA_")
 				or startsWith(name, "CrystalSpireB_")
+				or startsWith(name, "CrystalSpireC_")
 			then
 				ent.Material = "LuminousQuartz"
+			elseif startsWith(name, "DecorCrystal_") then
+				ent.Material = "CavernAmethystDecor"
+				ent.Color = Color.fromRGB(108, 68, 168)
 			elseif name == "CavernGateLockSeal" then
 				ent.Material = "StalkerRedEye"
 				ent.Color = Color.new(0.88, 0.06, 0.08)

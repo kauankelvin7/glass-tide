@@ -160,3 +160,17 @@ Verified against `luduvo.d.luau`, `luduvo.client.d.luau`, Luduvo engine shaders 
   - `attenuation = saturate(1 - dist / range)^2 * min(1 / dist^2, 1)`
   - `pointRadiance = color * intensity * kAuthoredUnitScale * attenuation * localShadow`
   - Under `MinEV = 1.5, MaxEV = 14.0`, the old `PointLight (Intensity = 36, Range = 16)` dropped to `0.39` radiance at `6u` and `0.05` at `10u` (nearly pitch black). Raising `PointLight` to `Intensity = 200` at `Range = 22/26/30/34` centered at `LanternCore` (`ShadowOff = true`, `LightShadowOff = true`) multiplies surrounding brightness by **~7.5×–12×**!
+
+---
+
+## 12. Built-In Shift-Lock System (`v1.4.0.1` Audit)
+
+- **`Settings.ShiftLock` (`luduvo.client.d.luau:4194`):** **read-only** boolean on the client (`read ShiftLock: boolean`). Per `api_docs("ShiftLock")`, the engine itself does not lock the cursor; a control script/input context handles Shift-Lock.
+- **Live Core Prefab entities (`ShiftLock`, `nid: "446"`, Prefab `892067228`):**
+  - `ShiftLockToggle` (`nid: "2097"`, parent `"446"`): `InputContext.Enabled = "on"`
+  - `Toggle` (`nid: "2101"`, parent `"2097"`): `InputAction.Enabled = "on"`
+  - `CameraZoom` (`nid: "2096"`, sibling under `"446"`): **keep enabled** so zoom continues working!
+- **Official disable strategy:**
+  1. In Edit Mode (`world.ldv`): `edit.set InputContext.Enabled=off` on `2097` (`ShiftLockToggle`) and `edit.set InputAction.Enabled=off` on `2101` (`Toggle`).
+  2. At client startup ([GlassTideHUD.client.luau](scripts/autorun/GlassTideHUD.client.luau)): find `ShiftLockToggle`, force `InputContext = { Enabled = false }` and descendant `InputAction = { Enabled = false }`, and enforce `Input.RotationType = "MovementRelative"`.
+- **Note:** `Input.MouseBehavior = "LockCenter"` for Stage 2's First-Person mouse look + `[Alt]` cursor unlock toggle stays completely separate and unaffected.

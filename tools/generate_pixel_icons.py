@@ -45,6 +45,11 @@ PALETTE = {
     "Y": (0x8B, 0x0E, 0x14, 255),  # Dark blood crimson
     "J": (0xFF, 0x1C, 0x1C, 255),  # Vivid glowing monster eye red
     "I": (0xFF, 0xA8, 0xA8, 255),  # Hot red-white eye glint
+    "s": (0x04, 0x06, 0x0A, 96),   # Subtle CRT scanline bar (semi-transparent dark)
+    "k": (0x0D, 0x0B, 0x12, 255),  # Fullscreen arcade cabinet outer bezel (#0D0B12)
+    "q": (0x1C, 0x2A, 0x38, 255),  # Recessed CRT inner bezel rim
+    "g": (0xA6, 0xFF, 0xF5, 72),   # Subtle curved CRT glass specular highlight
+    "d": (0x04, 0x06, 0x0A, 148),  # CRT inner corner shadow vignette
 }
 
 
@@ -780,6 +785,35 @@ def make_jumpscare_stalker() -> list[str]:
     return ["".join(r) for r in g]
 
 
+def make_crt_corner_tl() -> list[str]:
+    """24x24 stepped pixel-art CRT monitor corner bezel mask (top-left)
+    with dark cabinet fill, recessed bezel rim, inner shadow, and tiny glass glint."""
+    size = 24
+    g = [["." for _ in range(size)] for _ in range(size)]
+    # Curved pixel CRT mask radius anchored at (23, 23)
+    cx, cy = 23.0, 23.0
+    for y in range(size):
+        for x in range(size):
+            dx = cx - x
+            dy = cy - y
+            dist = (dx * dx + dy * dy) ** 0.5
+            if dist >= 22.8:
+                g[y][x] = "k"  # solid cabinet bezel corner
+            elif dist >= 20.8:
+                g[y][x] = "q"  # stepped inner CRT bezel rim
+            elif dist >= 18.8:
+                g[y][x] = "d"  # subtle CRT corner shadow vignette
+    # Crisp tiny curved glass reflection glint inside the upper-left tube curve
+    glints = [
+        (5, 13), (5, 12), (6, 11), (6, 10), (7, 9), (8, 8), (9, 7), (10, 6), (11, 6), (12, 5), (13, 5),
+        (7, 12), (8, 11), (9, 10), (10, 9), (11, 8), (12, 7),
+    ]
+    for gx, gy in glints:
+        if 0 <= gx < size and 0 <= gy < size and g[gy][gx] in (".", "d"):
+            g[gy][gx] = "g"
+    return ["".join(r) for r in g]
+
+
 def main() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
     sprites: dict[str, list[str]] = {}
@@ -811,11 +845,22 @@ def main() -> None:
     sprites["veins_bl"] = mirror_v(veins_tl)
     sprites["veins_br"] = mirror_h(mirror_v(veins_tl))
 
+    # Subtle CRT horizontal scanline overlay (32x64 grid scaled 4x -> 128x256, non-blocking)
+    scan_rows = [("s" * 32 if (y % 2 == 0) else "." * 32) for y in range(64)]
+    sprites["crt_scanlines"] = scan_rows
+
+    # Stepped pixel-art CRT monitor corner-mask bezels (24x24 scaled 4x -> 96x96 px)
+    crt_tl = make_crt_corner_tl()
+    sprites["crt_corner_tl"] = crt_tl
+    sprites["crt_corner_tr"] = mirror_h(crt_tl)
+    sprites["crt_corner_bl"] = mirror_v(crt_tl)
+    sprites["crt_corner_br"] = mirror_h(mirror_v(crt_tl))
+
     for name, grid in sprites.items():
         w0 = len(grid[0])
         assert all(len(r) == w0 for r in grid), f"Non-rectangular grid in {name}"
         assert all(c in PALETTE for r in grid for c in r), f"Unknown palette char in {name}"
-        scale = 4 if name.startswith("veins_") else UPSCALE
+        scale = 4 if (name.startswith("veins_") or name == "crt_scanlines" or name.startswith("crt_corner_")) else UPSCALE
         out_path = os.path.join(OUT_DIR, f"{name}.png")
         write_png(out_path, grid, scale)
         print(f"  {name:<18} -> {name}.png ({w0*scale}x{len(grid)*scale} px)")

@@ -1,6 +1,6 @@
 {
 	"name":	"GlassTide",
-	"next_row":	"0000000000000064",
+	"next_row":	"000000000000008a",
 	"assets":	{
 		"2100000000000024":	{
 			"type":	"texture",
@@ -162,6 +162,121 @@
 			"path":	"assets/icons/jumpscare_stalker.png",
 			"checksum":	"fnv1a:9ab5707d79f8401f"
 		},
+		"210000000000006a":	{
+			"type":	"texture",
+			"path":	"assets/icons/crt_scanlines.png",
+			"checksum":	"fnv1a:addf782477a19fa2"
+		},
+		"2100000000000071":	{
+			"type":	"texture",
+			"path":	"assets/icons/crt_corner_bl.png",
+			"checksum":	"fnv1a:83647204d7104904"
+		},
+		"2100000000000072":	{
+			"type":	"texture",
+			"path":	"assets/icons/crt_corner_br.png",
+			"checksum":	"fnv1a:da59f14e5bd52093"
+		},
+		"2100000000000073":	{
+			"type":	"texture",
+			"path":	"assets/icons/crt_corner_tl.png",
+			"checksum":	"fnv1a:d0433e078725f19e"
+		},
+		"2100000000000074":	{
+			"type":	"texture",
+			"path":	"assets/icons/crt_corner_tr.png",
+			"checksum":	"fnv1a:91c5bc57e4a40da4"
+		},
+		"2100000000000076":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_sunset_0.png",
+			"checksum":	"fnv1a:8411f94fe6baff96"
+		},
+		"2100000000000077":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_sunset_1.png",
+			"checksum":	"fnv1a:6d6846eaa6e65a37"
+		},
+		"2100000000000078":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_sunset_2.png",
+			"checksum":	"fnv1a:3605f9c2e62e74fd"
+		},
+		"2100000000000079":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_sunset_3.png",
+			"checksum":	"fnv1a:6d62043f5fadc9c8"
+		},
+		"210000000000007a":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_sunset_4.png",
+			"checksum":	"fnv1a:c15ee68f19c60c3b"
+		},
+		"210000000000007b":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_sunset_5.png",
+			"checksum":	"fnv1a:823edacaafc859a9"
+		},
+		"210000000000007c":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_sunset_6.png",
+			"checksum":	"fnv1a:bc00f94ad5b81d2b"
+		},
+		"210000000000007d":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_sunset_7.png",
+			"checksum":	"fnv1a:596b3ffd047b3484"
+		},
+		"2100000000000080":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_buttons.png",
+			"checksum":	"fnv1a:d16dd6df05c1e107"
+		},
+		"2100000000000081":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_cavern_0.png",
+			"checksum":	"fnv1a:901ee396e34efc30"
+		},
+		"2100000000000082":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_cavern_1.png",
+			"checksum":	"fnv1a:0a9a1e0dbff40bca"
+		},
+		"2100000000000083":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_cavern_2.png",
+			"checksum":	"fnv1a:5a193a8cb65bb13a"
+		},
+		"2100000000000084":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_cavern_3.png",
+			"checksum":	"fnv1a:004d277ceb2a7a50"
+		},
+		"2100000000000085":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_cavern_4.png",
+			"checksum":	"fnv1a:98ddbbd8911b3a38"
+		},
+		"2100000000000086":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_cavern_5.png",
+			"checksum":	"fnv1a:02fe896fb1adb90c"
+		},
+		"2100000000000087":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_cavern_6.png",
+			"checksum":	"fnv1a:55ee325ba2216338"
+		},
+		"2100000000000088":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_cavern_7.png",
+			"checksum":	"fnv1a:7db0e0b8d5242646"
+		},
+		"2100000000000089":	{
+			"type":	"texture",
+			"path":	"assets/icons/arcade_joystick.png",
+			"checksum":	"fnv1a:24fd92afeb644647"
+		},
 		"220000000000000e":	{
 			"type":	"audio",
 			"path":	"assets/audio/bell_strike.ogg",
@@ -317,6 +432,61 @@
 			"path":	"assets/audio/pulse_reflect_glitch.ogg",
 			"checksum":	"fnv1a:189082b2f4ce72ac"
 		},
+		"2200000000000064":	{
+			"type":	"audio",
+			"path":	"assets/audio/sentinel_shatter.ogg",
+			"checksum":	"fnv1a:7deae39821b98f74"
+		},
+		"2200000000000065":	{
+			"type":	"audio",
+			"path":	"assets/audio/sentinel_reform.ogg",
+			"checksum":	"fnv1a:e21159ab10afe9c6"
+		},
+		"2200000000000066":	{
+			"type":	"audio",
+			"path":	"assets/audio/arcade_hover.ogg",
+			"checksum":	"fnv1a:0e7a5a06846ed764"
+		},
+		"2200000000000067":	{
+			"type":	"audio",
+			"path":	"assets/audio/arcade_click.ogg",
+			"checksum":	"fnv1a:92844c236607708e"
+		},
+		"2200000000000068":	{
+			"type":	"audio",
+			"path":	"assets/audio/arcade_start.ogg",
+			"checksum":	"fnv1a:a9dbddb3acbd43d9"
+		},
+		"2200000000000069":	{
+			"type":	"audio",
+			"path":	"assets/audio/arcade_back.ogg",
+			"checksum":	"fnv1a:9d76253d57ec60a8"
+		},
+		"220000000000006b":	{
+			"type":	"audio",
+			"path":	"assets/audio/gameover_sad.ogg",
+			"checksum":	"fnv1a:3121abad7c17b831"
+		},
+		"220000000000006c":	{
+			"type":	"audio",
+			"path":	"assets/audio/sentinel_throw.ogg",
+			"checksum":	"fnv1a:b94cd6f289d8f633"
+		},
+		"220000000000006d":	{
+			"type":	"audio",
+			"path":	"assets/audio/sentinel_shock_hit.ogg",
+			"checksum":	"fnv1a:41f7f8c950188528"
+		},
+		"220000000000006e":	{
+			"type":	"audio",
+			"path":	"assets/audio/player_spawn_retro.ogg",
+			"checksum":	"fnv1a:9cda285fea0a4998"
+		},
+		"2200000000000070":	{
+			"type":	"audio",
+			"path":	"assets/audio/arcade_poweron.ogg",
+			"checksum":	"fnv1a:5242e69fd0043f72"
+		},
 		"2400000000000001":	{
 			"type":	"script",
 			"path":	"scripts/autorun/TideController.server.luau",
@@ -446,6 +616,26 @@
 			"type":	"script",
 			"path":	"scripts/systems/MonsterNav.server.luau",
 			"checksum":	"fnv1a:5f7ac5380edb9baf"
+		},
+		"240000000000006f":	{
+			"type":	"script",
+			"path":	"scripts/client/SpawnFX.client.luau",
+			"checksum":	"fnv1a:7ef092a19776c411"
+		},
+		"2400000000000075":	{
+			"type":	"script",
+			"path":	"scripts/client/SunsetBackdrop.client.luau",
+			"checksum":	"fnv1a:f56d054583883648"
+		},
+		"240000000000007e":	{
+			"type":	"script",
+			"path":	"scripts/client/ArcadeDeckSprites.client.luau",
+			"checksum":	"fnv1a:ca5069a2c9062105"
+		},
+		"240000000000007f":	{
+			"type":	"script",
+			"path":	"scripts/client/CavernBackdrop.client.luau",
+			"checksum":	"fnv1a:7c8f8c0439b32eae"
 		}
 	}
 }

@@ -29,12 +29,15 @@ type StalkerRecord = {
 	lastHissTime: number,
 	lastStepTime: number,
 	phaseOffset: number,
+	wasTrackingPlayer: boolean,
+	aggroTelegraphRemaining: number,
 }
 
 local started = false
 local stalkers: { StalkerRecord } = {}
 local blackoutActive = false
 local enragedMode = false
+local enragedRoarRemaining = 0.0
 local hideCratePositions: { Vector3 } = {}
 local spawnProtectUntil: { [Entity]: number } = {}
 local respawning: { [Entity]: boolean } = {}
@@ -52,10 +55,12 @@ local HOME_POSITIONS = {
 	Vector3.new(4000, EYE_HEIGHT, 44),
 }
 
+-- Far back inside the mining cavern (>= 52u behind CavernExitGate at Z=70)
+-- so 3 pairs of crimson eyes ignite in the distance behind the player — NEVER on top of the gate!
 local ENRAGED_CONVERGE_POSITIONS = {
-	Vector3.new(3994.5, EYE_HEIGHT, 52),
-	Vector3.new(4000.0, EYE_HEIGHT, 56),
-	Vector3.new(4005.5, EYE_HEIGHT, 50),
+	Vector3.new(3993.5, EYE_HEIGHT, 16.0),
+	Vector3.new(4000.0, EYE_HEIGHT, 12.0),
+	Vector3.new(4006.5, EYE_HEIGHT, 18.0),
 }
 
 function Stage2Stalkers.BindKillCallback(cb: (player: Entity) -> boolean)
@@ -156,6 +161,8 @@ local function spawnStalkerModel(id: string, homePos: Vector3, idx: number): Sta
 		lastHissTime = -10,
 		lastStepTime = -10,
 		phaseOffset = idx * 1.9,
+		wasTrackingPlayer = false,
+		aggroTelegraphRemaining = 0.0,
 	}
 	setModelVisible(rec, false)
 	print(string.format("[GlassTide] Stage2Stalkers spawned PURE FLOATING EYES %s (ZERO body parts, badColliders=0)", id))
@@ -298,16 +305,13 @@ local function animateStalker(st: StalkerRecord, now: number, _dt: number)
 end
 
 local function killStage2Player(st: StalkerRecord, player: Entity)
-	if respawning[player] then
+	if StageFlow.IsPlayerDead(player) or StageFlow.HasRespawnProtect(player) then
 		return
 	end
 	local av = player.Avatar
 	if not av or not av:IsAlive() then
 		return
 	end
-	respawning[player] = true
-	local delay = TideConfig.PLAYER_RESPAWN_DELAY
-	spawnProtectUntil[player] = os.clock() + delay + TideConfig.STAGE2_STALKER.SpawnProtect
 
 	local dropped = false
 	local cb = onPlayerKilledCb
@@ -315,12 +319,8 @@ local function killStage2Player(st: StalkerRecord, player: Entity)
 		dropped = cb(player)
 	end
 
-	if av.Locomotion ~= nil then
-		av.Locomotion = { WalkSpeed = 0 }
-	end
-
 	print(string.format(
-		"[GlassTide] STAGE_2 KILL: %s caught %s (dropped=%s, jumpscare %.2fs -> Stage2SpawnPad)",
+		"[GlassTide] STAGE_2 KILL: %s caught %s (dropped=%s, jumpscare %.2fs -> GAME OVER)",
 		st.id,
 		player.Name,
 		tostring(dropped),
@@ -328,24 +328,7 @@ local function killStage2Player(st: StalkerRecord, player: Entity)
 	))
 	Net.SendTo(player, TideConfig.Net.Stage2Jumpscare, { duration = TideConfig.STAGE2_JUMPSCARE_SECONDS })
 	Net.SendTo(player, TideConfig.Net.Stage2SFX, { sfx = "stalker_jumpscare", x = 0, y = 0, z = 0, hasPos = false })
-	Net.SendTo(player, TideConfig.Net.Alert, {
-		text = if dropped then "CONSUMED BY THE SHADOW — ITEM DROPPED" else "CONSUMED BY THE SHADOW",
-		kind = "danger",
-	})
-
-	task.spawn(function()
-		task.wait(delay)
-		respawning[player] = nil
-		if player:IsAlive() and StageFlow.IsInStage2(player) then
-			local liveAv = player.Avatar
-			if liveAv and liveAv:IsAlive() then
-				liveAv:MoveTo(TideConfig.STAGE2_SPAWN_POS)
-				if liveAv.Locomotion ~= nil then
-					liveAv.Locomotion = { WalkSpeed = 16 }
-				end
-			end
-		end
-	end)
+	StageFlow.MarkPlayerDead(player, "stalker")
 end
 
 local function emitStage2SFX(sfx: string, pos: Vector3?)
@@ -411,16 +394,31 @@ end
 
 function Stage2Stalkers.TriggerEnragedChase()
 	enragedMode = true
+	local roarDelay = TideConfig.STAGE2_STALKER.EnragedRoarDelay or 3.0
+	enragedRoarRemaining = roarDelay
 	for idx, st in stalkers do
 		local cPos = ENRAGED_CONVERGE_POSITIONS[idx] or ENRAGED_CONVERGE_POSITIONS[1]
 		st.basePos = cPos
+		st.wasTrackingPlayer = false
+		st.aggroTelegraphRemaining = 0.0
 		if st.root:IsAlive() then
 			st.root.Position = cPos
 		end
 		setState(st, "ENRAGED_CHASE")
 	end
 	emitStage2SFX("stalker_roar", ENRAGED_CONVERGE_POSITIONS[2])
-	print("[GlassTide] ALL 3 SHADOW STALKERS MATERIALIZED FOR UNSTOPPABLE ENRAGED_CHASE (roar triggered)!")
+	print(string.format(
+		"[GlassTide] ALL 3 SHADOW STALKERS AWAKENED at Z=12..18 (>=52u behind gate) — %.1fs ROAR HEAD-START before chase (speed=%.1f u/s)!",
+		roarDelay,
+		TideConfig.STAGE2_STALKER.EnragedSpeed
+	))
+end
+
+function Stage2Stalkers.GetEnragedRoarRemaining(): number
+	if not enragedMode then
+		return 0.0
+	end
+	return math.max(0.0, enragedRoarRemaining)
 end
 
 function Stage2Stalkers.IsEnraged(): boolean
@@ -437,11 +435,14 @@ end
 
 function Stage2Stalkers.Reset()
 	enragedMode = false
+	enragedRoarRemaining = 0.0
 	blackoutActive = false
 	table.clear(spawnProtectUntil)
 	table.clear(respawning)
 	for _, st in stalkers do
 		st.basePos = PARKED_POS
+		st.wasTrackingPlayer = false
+		st.aggroTelegraphRemaining = 0.0
 		if st.root:IsAlive() then
 			st.root.Position = PARKED_POS
 		end
@@ -527,6 +528,10 @@ function Stage2Stalkers.Init()
 			local now = os.clock()
 			local cfg = TideConfig.STAGE2_STALKER
 			local exposingPlayers: { [Entity]: boolean } = {}
+			local simDt = math.min(dt, 0.05)
+			if enragedMode and enragedRoarRemaining > 0 then
+				enragedRoarRemaining = math.max(0.0, enragedRoarRemaining - simDt)
+			end
 
 			for idx, st in stalkers do
 				if not st.root:IsAlive() then
@@ -539,7 +544,7 @@ function Stage2Stalkers.Init()
 				local bestDist = math.huge
 				for _, p in s2Players do
 					local av = p.Avatar
-					if av and av:IsAlive() and av.Position and not respawning[p] then
+					if av and av:IsAlive() and av.Position and not StageFlow.IsPlayerDead(p) then
 						if not enragedMode and isPlayerHiddenBehindCrate(p, av.Position) then
 							continue
 						end
@@ -556,27 +561,35 @@ function Stage2Stalkers.Init()
 					if st.state ~= "ENRAGED_CHASE" then
 						setState(st, "ENRAGED_CHASE")
 					end
+					local roaring = (enragedRoarRemaining > 0)
 					local tp = targetPlayer
 					local tPos = targetPos
-					if tp and tPos then
-						if bestDist <= cfg.KillRadius and now >= (spawnProtectUntil[tp] or 0) then
-							killStage2Player(st, tp)
-						else
-							local goalX = tPos.X
-							if st.basePos.Z > 36 or tPos.Z > 40 then
-								local laneOff = (idx - 2) * 2.2
-								goalX = math.clamp(tPos.X + laneOff * 0.4, 3994.5, 4005.5)
-							end
-							local goal = Vector3.new(goalX, 3.8, tPos.Z)
-							local moved = moveStalkerSafely(st, goal, cfg.EnragedSpeed, dt)
-							if moved and now - st.lastStepTime >= 1.55 then
-								st.lastStepTime = now
-								emitStage2SFX("stalker_footsteps", st.basePos)
+					if roaring then
+						-- 3.0s awakening roar head-start: shiver menacingly far behind the gate, zero chase/kill yet!
+						local jitter = math.sin(elapsed * 26.0 + st.phaseOffset) * 0.14
+						local bob = math.sin(elapsed * 5.2 + st.phaseOffset) * 0.18
+						st.root.Position = Vector3.new(st.basePos.X + jitter, EYE_HEIGHT + bob, st.basePos.Z)
+					else
+						if tp and tPos then
+							if bestDist <= cfg.KillRadius and now >= (spawnProtectUntil[tp] or 0) then
+								killStage2Player(st, tp)
+							else
+								local goalX = tPos.X
+								if st.basePos.Z > 36 or tPos.Z > 40 then
+									local laneOff = (idx - 2) * 2.2
+									goalX = math.clamp(tPos.X + laneOff * 0.4, 3994.5, 4005.5)
+								end
+								local goal = Vector3.new(goalX, 3.8, tPos.Z)
+								local moved = moveStalkerSafely(st, goal, cfg.EnragedSpeed, dt)
+								if moved and now - st.lastStepTime >= 1.55 then
+									st.lastStepTime = now
+									emitStage2SFX("stalker_footsteps", st.basePos)
+								end
 							end
 						end
+						local bob = math.sin(elapsed * 3.8 + st.phaseOffset) * 0.12
+						st.root.Position = Vector3.new(st.basePos.X, EYE_HEIGHT + bob, st.basePos.Z)
 					end
-					local bob = math.sin(elapsed * 3.8 + st.phaseOffset) * 0.12
-					st.root.Position = Vector3.new(st.basePos.X, EYE_HEIGHT + bob, st.basePos.Z)
 					if targetPos then
 						local look = Vector3.new(targetPos.X - st.basePos.X, 0, targetPos.Z - st.basePos.Z)
 						if look.Magnitude > 0.1 then
@@ -584,9 +597,10 @@ function Stage2Stalkers.Init()
 						end
 					end
 				else
-					-- BLACKOUT HUNT: freezes under direct [F] light; prowls silently if all players are crate-hidden
+					-- BLACKOUT HUNT: freezes under direct [F] light; 1.0s aggro telegraph roar when spotting an unhidden player
 					local lit = isIlluminatedByStage2Player(st, s2Players, exposingPlayers)
 					if lit then
+						st.wasTrackingPlayer = false
 						if st.state ~= "FROZEN" then
 							setState(st, "FROZEN")
 							if now - st.lastHissTime >= cfg.HissCooldown then
@@ -611,7 +625,21 @@ function Stage2Stalkers.Init()
 						local tp = targetPlayer
 						local tPos = targetPos
 						if tp and tPos then
-							if bestDist <= cfg.KillRadius and now >= (spawnProtectUntil[tp] or 0) then
+							if not st.wasTrackingPlayer then
+								st.wasTrackingPlayer = true
+								st.aggroTelegraphRemaining = cfg.AggroTelegraphSeconds or 1.0
+								if now - st.lastHissTime >= 1.2 then
+									st.lastHissTime = now
+									emitStage2SFX("stalker_roar", st.basePos)
+								end
+								print(string.format("[GlassTide] %s spotted %s -> %.1fs aggro telegraph roar!", st.id, tp.Name, cfg.AggroTelegraphSeconds or 1.0))
+							end
+							if st.aggroTelegraphRemaining > 0 then
+								st.aggroTelegraphRemaining = math.max(0.0, st.aggroTelegraphRemaining - simDt)
+								-- 1.0s telegraph roar: hold position so player has a fair chance to sprint behind a crate!
+								local shiver = math.sin(elapsed * 22.0 + st.phaseOffset) * 0.12
+								st.root.Position = Vector3.new(st.basePos.X + shiver, EYE_HEIGHT + 0.15, st.basePos.Z)
+							elseif bestDist <= cfg.KillRadius and now >= (spawnProtectUntil[tp] or 0) then
 								killStage2Player(st, tp)
 							else
 								local goal = Vector3.new(math.clamp(tPos.X, 3952, 4048), 3.8, math.clamp(tPos.Z, -52, 64))
@@ -620,21 +648,25 @@ function Stage2Stalkers.Init()
 									st.lastStepTime = now
 									emitStage2SFX("stalker_footsteps", st.basePos)
 								end
+								local creep = math.sin(elapsed * 2.8 + st.phaseOffset) * 0.12
+								st.root.Position = Vector3.new(st.basePos.X, EYE_HEIGHT + creep, st.basePos.Z)
 							end
 						else
+							st.wasTrackingPlayer = false
 							-- All players safely hidden behind crates: prowl eerily through the cavern!
 							st.patrolAngle += dt * 0.45
 							local px = 4000 + math.cos(st.patrolAngle + idx * 2.0) * 28.0
 							local pz = math.sin(st.patrolAngle * 0.8 + idx * 1.4) * 34.0
 							local goal = Vector3.new(px, 3.8, pz)
-							local moved = moveStalkerSafely(st, goal, cfg.StalkSpeed * 0.58, dt)
+							local patrolSpd = cfg.StalkPatrolSpeed or 9.0
+							local moved = moveStalkerSafely(st, goal, patrolSpd, dt)
 							if moved and now - st.lastStepTime >= 2.25 then
 								st.lastStepTime = now
 								emitStage2SFX("stalker_footsteps", st.basePos)
 							end
+							local creep = math.sin(elapsed * 2.8 + st.phaseOffset) * 0.12
+							st.root.Position = Vector3.new(st.basePos.X, EYE_HEIGHT + creep, st.basePos.Z)
 						end
-						local creep = math.sin(elapsed * 2.8 + st.phaseOffset) * 0.12
-						st.root.Position = Vector3.new(st.basePos.X, EYE_HEIGHT + creep, st.basePos.Z)
 						if targetPos then
 							local look = Vector3.new(targetPos.X - st.basePos.X, 0, targetPos.Z - st.basePos.Z)
 							if look.Magnitude > 0.1 then

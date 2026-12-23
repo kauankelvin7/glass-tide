@@ -583,7 +583,7 @@ Net.On(TideConfig.Net.Stage2State, function(data)
 	if s2ChaseActive then
 		objPanel.setFillColor(HORROR_BG, 0.98)
 		objPanel.setAccent(HORROR_RED_HI, HORROR_RED_LO, HORROR_RED_HI)
-		objHeader.UITextSource = { Text = "POWER DEAD — UNSTOPPABLE CHASE" }
+		objHeader.UITextSource = { Text = "THE SHADOWS CANNOT BE STOPPED — SPRINT [SHIFT]!" }
 		objHeader.UITextStyle = { Color = HORROR_RED_HI }
 		objText.UITextStyle = { Color = HORROR_RED_HI }
 	elseif s2LightCycle == "CAVERN_BLACKOUT" then
@@ -792,6 +792,11 @@ Input.Pressed:Connect(function(inputName, isRepeat)
 	if currentStage == "STAGE_1" then
 		if inputName == "E" and nearDockPortal then
 			Net.Send(TideConfig.Net.StageRequest, { action = "enter_stage2_portal" })
+		elseif inputName == "LeftShift" or inputName == "RightShift" then
+			if not sprinting then
+				sprinting = true
+				Net.Send(TideConfig.Net.SprintState, { sprinting = true })
+			end
 		end
 		return
 	end

@@ -855,8 +855,13 @@ local function setDangerVisuals(outerAlpha: number, innerAlpha: number, washAlph
 	end
 end
 
+local tickStaminaPulseFn: ((dt: number) -> ())? = nil
+
 function TideHUD.UpdateHourglass(dt: number)
 	-- 1. Animated pixel hourglass (2x faster during RISING_TIDE / GLASS_SURGE)
+	if tickStaminaPulseFn then
+		tickStaminaPulseFn(dt)
+	end
 	if hourglassIcon:IsAlive() and topPanel.root.Visible then
 		local fast = (currentPhase == "RISING_TIDE" or currentPhase == "GLASS_SURGE")
 		local frameInterval = if fast then 0.22 else 0.45
@@ -1006,6 +1011,163 @@ local function syncHudVisibility()
 	if not showCommonHud then
 		toastPanel.setVisible(false)
 	end
+end
+
+-- v1.4.3 Compact 10-Segment Pixel-Art Stamina Bar (140x14, CornerRadius = 0, low-center)
+-- Auto-hides at 100% when not sprinting; shows pulsing crimson "∞ ADRENALINE" pill in Stage 2 Final Chase!
+local STAMINA_SEGMENTS = 10
+local curStamina = 100.0
+local curMaxStamina = 100.0
+local curStaminaSprinting = false
+local curStaminaExhausted = false
+local curStaminaInfinite = false
+local staminaPulseClock = 0.0
+
+local staminaFrame = PixelUI.CreateFrame({
+	Name = "StaminaBarFrame",
+	Parent = hudRoot,
+	Visible = false,
+	Position = UIVector.new(0.5, 1, 0, -64),
+	Size = Vector2.new(140, 14),
+	AnchorPoint = Vector2.new(0.5, 1),
+	ZIndex = 24,
+	FillColor = Color.fromRGB(0x0A, 0x0E, 0x16, 255),
+	FillOpacity = 0.90,
+	OutlineWidth = 2,
+	BevelWidth = 1,
+	BevelHi = P.CYAN_HI,
+	BevelLo = P.CYAN_LO,
+})
+local staminaSegs: { Entity } = {}
+for s = 1, STAMINA_SEGMENTS do
+	local seg = World.Spawn({
+		Name = "StaminaSeg_" .. tostring(s),
+		Parent = staminaFrame.root,
+		UIRect = {
+			Position = UIVector.new(0, 0.5, 5 + (s - 1) * 13, 0),
+			Size = UIVector.fromPoints(11, 8),
+			AnchorPoint = Vector2.new(0, 0.5),
+		},
+		UIPanel = { Color = P.CYAN_HI, Opacity = 1.0 },
+		UIOrder = { ZIndex = 27 },
+	})
+	table.insert(staminaSegs, seg)
+end
+
+local adrenalinePill = PixelUI.CreateFrame({
+	Name = "StaminaAdrenalinePill",
+	Parent = hudRoot,
+	Visible = false,
+	Position = UIVector.new(0.5, 1, 0, -62),
+	Size = Vector2.new(136, 18),
+	AnchorPoint = Vector2.new(0.5, 1),
+	ZIndex = 24,
+	FillColor = HORROR_BG,
+	FillOpacity = 0.92,
+	OutlineWidth = 2,
+	BevelWidth = 1,
+	BevelHi = HORROR_RED_HI,
+	BevelLo = HORROR_RED_LO,
+})
+local adrenalineLabel = World.Spawn({
+	Name = "StaminaAdrenalineLabel",
+	Parent = adrenalinePill.root,
+	UIRect = { Position = UIVector.fromScale(0.5, 0.5), Size = UIVector.fromPoints(128, 16), AnchorPoint = Vector2.new(0.5, 0.5) },
+	UITextSource = { Text = "∞ ADRENALINE" },
+	UITextStyle = {
+		FontFamily = "RobotoMono",
+		FontWeight = 700,
+		Size = 10,
+		Color = HORROR_RED_HI,
+		HAlign = "Center",
+		VAlign = "Center",
+		NoTranslate = true,
+	},
+	UIOrder = { ZIndex = 28 },
+})
+
+local function refreshStaminaBar()
+	local blocked = LobbyHUD.IsTitleOpen() or benchOpen or LobbyHUD.IsGameOverOpen() or Stage2HUD.IsClearedOpen()
+	if blocked then
+		staminaFrame.setVisible(false)
+		adrenalinePill.setVisible(false)
+		return
+	end
+	local inS2 = Stage2HUD.IsStage2()
+	local isInf = curStaminaInfinite or (inS2 and Stage2HUD.IsChaseActive())
+	if isInf then
+		staminaFrame.setVisible(false)
+		adrenalinePill.setVisible(true)
+		return
+	end
+	adrenalinePill.setVisible(false)
+	local pct = math.clamp(curStamina / math.max(1, curMaxStamina), 0, 1)
+	local shouldShow = (pct < 0.995) or curStaminaSprinting or curStaminaExhausted
+	staminaFrame.setVisible(shouldShow)
+	if not shouldShow then
+		return
+	end
+
+	local filled = math.ceil(pct * STAMINA_SEGMENTS - 0.001)
+	if inS2 then
+		staminaFrame.setFillColor(HORROR_BG, 0.95)
+		staminaFrame.setAccent(HORROR_RED_HI, HORROR_RED_LO)
+	elseif curStaminaExhausted then
+		staminaFrame.setFillColor(Color.fromRGB(0x18, 0x09, 0x0B, 255), 0.92)
+		staminaFrame.setAccent(P.DANGER_HI, P.AMBER_LO)
+	else
+		staminaFrame.setFillColor(Color.fromRGB(0x0A, 0x0E, 0x16, 255), 0.90)
+		staminaFrame.setAccent(if pct < 0.30 then P.AMBER_HI else P.CYAN_HI, if pct < 0.30 then P.AMBER_LO else P.CYAN_LO)
+	end
+
+	local blinkOn = (math.floor(staminaPulseClock * 10) % 2 == 0)
+	local fillCol: Color
+	if inS2 then
+		fillCol = if curStaminaExhausted and blinkOn then Color.fromRGB(0x90, 0x12, 0x18, 255) else HORROR_RED_HI
+	elseif curStaminaExhausted then
+		fillCol = if blinkOn then P.DANGER_HI else P.AMBER_HI
+	elseif pct < 0.30 then
+		fillCol = P.AMBER_HI
+	else
+		fillCol = P.CYAN_HI
+	end
+	local emptyCol = Color.fromRGB(0x1E, 0x24, 0x30, 255)
+	for s = 1, STAMINA_SEGMENTS do
+		local seg = staminaSegs[s]
+		if seg:IsAlive() then
+			seg.UIPanel = {
+				Color = if s <= filled then fillCol else emptyCol,
+				Opacity = if s <= filled then 0.98 else 0.45,
+			}
+		end
+	end
+end
+
+Net.On(TideConfig.Net.StaminaState, function(data)
+	curStamina = data.stamina
+	curMaxStamina = data.maxStamina
+	curStaminaSprinting = data.sprinting == true
+	curStaminaExhausted = data.exhausted == true
+	curStaminaInfinite = data.infinite == true
+	refreshStaminaBar()
+end)
+
+tickStaminaPulseFn = function(dt: number)
+	staminaPulseClock += dt
+	local inS2 = Stage2HUD.IsStage2()
+	local isInf = curStaminaInfinite or (inS2 and Stage2HUD.IsChaseActive())
+	if isInf and adrenalinePill.root.Visible and adrenalineLabel:IsAlive() then
+		local pulse = (math.floor(staminaPulseClock * 6) % 2 == 0)
+		adrenalineLabel.UITextStyle = { Color = if pulse then HORROR_RED_HI else Color.fromRGB(0xFF, 0xB8, 0xB8, 255) }
+	elseif curStaminaExhausted then
+		refreshStaminaBar()
+	end
+end
+
+function TideHUD.GetStaminaBarState(): string
+	return string.format("vis=%s infPill=%s val=%.1f/%d sprinting=%s exh=%s inf=%s",
+		tostring(staminaFrame.root.Visible), tostring(adrenalinePill.root.Visible),
+		curStamina, curMaxStamina, tostring(curStaminaSprinting), tostring(curStaminaExhausted), tostring(curStaminaInfinite))
 end
 
 local function setBenchOpen(open: boolean)
@@ -1205,9 +1367,84 @@ Net.On(TideConfig.Net.TideState, function(data)
 end)
 
 Net.On(TideConfig.Net.PlayerDeath, function(data)
-	deathFlashTimer = math.max(1.0, data.duration or 1.0)
+	deathFlashTimer = 0.0
 	sentinelChased = false
-	print(string.format("[GlassTide] Client PlayerDeath flash triggered (reason=%s, dur=%.1fs)", tostring(data.reason), deathFlashTimer))
+	print(string.format("[GlassTide] Client PlayerDeath received -> handing off to GAME OVER screen (reason=%s)", tostring(data.reason)))
+end)
+
+-- v1.3.9 Non-lethal Electric Shock & Slow Debuff badge + cyan border flash
+local shockBadge = PixelUI.CreateFrame({
+	Name = "ShockedSlowBadge",
+	Parent = hudRoot,
+	Visible = false,
+	Position = UIVector.new(0.5, 0, 0, 88),
+	Size = Vector2.new(258, 30),
+	AnchorPoint = Vector2.new(0.5, 0),
+	ZIndex = 36,
+	FillColor = Color.fromRGB(0x0B, 0x22, 0x2C, 255),
+	FillOpacity = 0.94,
+	OutlineWidth = 2,
+	BevelWidth = 2,
+	BevelHi = Color.fromRGB(0x4C, 0xF2, 0xFF, 255),
+	BevelLo = P.CYAN_LO,
+})
+local shockLabel = World.Spawn({
+	Name = "ShockedSlowLabel",
+	Parent = shockBadge.root,
+	UIRect = {
+		Position = UIVector.fromScale(0.5, 0.5),
+		Size = UIVector.fromPoints(242, 22),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+	},
+	UITextSource = { Text = "SHOCKED — SLOWED (3.0s)" },
+	UITextStyle = {
+		FontFamily = "RobotoMono",
+		FontWeight = 700,
+		Size = 11,
+		Color = Color.fromRGB(0x8E, 0xFA, 0xFF, 255),
+		HAlign = "Center",
+		VAlign = "Center",
+		NoTranslate = true,
+	},
+	UIOrder = { ZIndex = 39 },
+})
+local shockFlash = World.Spawn({
+	Name = "ShockedEdgeFlash",
+	Parent = dangerRoot,
+	Visible = false,
+	UIRect = {
+		Position = UIVector.fromScale(0, 0),
+		Size = UIVector.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0, 0),
+	},
+	UIPanel = { Color = Color.fromRGB(76, 242, 255, 255), Opacity = 0.0 },
+	UIOrder = { ZIndex = 16 },
+})
+local shockRemaining = 0.0
+
+Net.On(TideConfig.Net.PlayerShocked, function(data)
+	shockRemaining = math.max(shockRemaining, data.duration or 3.0)
+	shockBadge.setVisible(true)
+	shockFlash.Visible = true
+	print(string.format("[GlassTide] Client SHOCKED — SLOWED (%.1fs)", shockRemaining))
+end)
+
+task.spawn(function()
+	while true do
+		local dt = task.wait(0.05)
+		if shockRemaining > 0 then
+			shockRemaining = math.max(0, shockRemaining - dt)
+			if LobbyHUD.IsGameOverOpen() or shockRemaining <= 0 then
+				shockRemaining = 0
+				shockBadge.setVisible(false)
+				shockFlash.Visible = false
+			else
+				shockLabel.UITextSource = { Text = string.format("SHOCKED — SLOWED (%.1fs)", shockRemaining) }
+				local pulse = 0.14 * (shockRemaining / 3.0) * (0.5 + 0.5 * math.sin(shockRemaining * 22.0))
+				shockFlash.UIPanel = { Color = Color.fromRGB(76, 242, 255, 255), Opacity = pulse }
+			end
+		end
+	end
 end)
 
 Net.On(TideConfig.Net.SentinelChase, function(data)
@@ -1283,12 +1520,7 @@ local function refreshToolSlots()
 	local readyHi = if inS2 then HORROR_RED_HI else P.CYAN_HI
 	local readyLo = if inS2 then HORROR_RED_LO else P.CYAN_LO
 
-	if locked then
-		lanternStatus.UITextSource = { Text = "DEAD" }
-		lanternStatus.UITextStyle = { Color = HORROR_RED_HI }
-		lanternKeycap.setAccent(HORROR_RED_LO, HORROR_RED_LO)
-		lanternIcon.UIImage = { Asset = PixelIcons.GetAsset("icon_helmet_off"), Color = WHITE, Opacity = 0.45 }
-	elseif lastToolLanternOverheat > 0.05 then
+	if lastToolLanternOverheat > 0.05 then
 		lanternStatus.UITextSource = { Text = string.format("%ds", math.ceil(lastToolLanternOverheat)) }
 		lanternStatus.UITextStyle = { Color = HORROR_RED_HI }
 		lanternKeycap.setAccent(HORROR_RED_HI, HORROR_RED_LO)

@@ -30,6 +30,8 @@ type WallCrystalRec = {
 	entity: Entity,
 	origSize: Vector3,
 	origPos: Vector3,
+	childOrigSizes: { [Entity]: Vector3 },
+	childOrigLocalPos: { [Entity]: Vector3 },
 	hitsLeft: number,
 	broken: boolean,
 }
@@ -49,6 +51,79 @@ local gateOpen = false
 local gateClosedPos = Vector3.new(4000, 8.1, 70)
 local keySpawnPos = Vector3.new(3996, 4.8, 50)
 local sprintingByPlayer: { [Entity]: boolean } = {}
+type StaminaRec = {
+	value: number,
+	wantsSprint: boolean,
+	isSprinting: boolean,
+	exhausted: boolean,
+	regenDelay: number,
+	lastPos: Vector3?,
+	lastSentKey: string,
+}
+local staminaByPlayer: { [Entity]: StaminaRec } = {}
+local stage1SprintSavedSpeed: { [Entity]: { base: number, applied: number } } = {}
+
+local function getOrCreateStamina(player: Entity): StaminaRec
+	local rec = staminaByPlayer[player]
+	if not rec then
+		local created: StaminaRec = {
+			value = TideConfig.STAMINA_MAX,
+			wantsSprint = false,
+			isSprinting = false,
+			exhausted = false,
+			regenDelay = 0.0,
+			lastPos = nil,
+			lastSentKey = "",
+		}
+		rec = created
+		staminaByPlayer[player] = created
+	end
+	return rec :: StaminaRec
+end
+
+local function pushStamina(player: Entity, rec: StaminaRec, infinite: boolean, force: boolean?)
+	local key = string.format("%d|%s|%s|%s", math.floor(rec.value + 0.5), tostring(rec.isSprinting), tostring(rec.exhausted), tostring(infinite))
+	if not force and rec.lastSentKey == key then
+		return
+	end
+	rec.lastSentKey = key
+	Net.SendTo(player, TideConfig.Net.StaminaState, {
+		stamina = rec.value,
+		maxStamina = TideConfig.STAMINA_MAX,
+		sprinting = rec.isSprinting,
+		exhausted = rec.exhausted,
+		infinite = infinite,
+	})
+end
+
+local function setStage1SprintSpeed(player: Entity, active: boolean)
+	local av = player.Avatar
+	if not av or not av:IsAlive() or av.Locomotion == nil or StageFlow.IsPlayerDead(player) then
+		stage1SprintSavedSpeed[player] = nil
+		return
+	end
+	local curSpd = av.Locomotion.WalkSpeed or 16.0
+	if active then
+		if curSpd <= 0.1 then
+			return -- respect shop lock
+		end
+		local prev = stage1SprintSavedSpeed[player]
+		if prev == nil then
+			local applied = curSpd * TideConfig.SPRINT_SPEED_MULT
+			stage1SprintSavedSpeed[player] = { base = curSpd, applied = applied }
+			av.Locomotion = { WalkSpeed = applied }
+		end
+	else
+		local prev = stage1SprintSavedSpeed[player]
+		stage1SprintSavedSpeed[player] = nil
+		if prev ~= nil then
+			-- Restore base only if carry/shock didn't already override WalkSpeed underneath
+			if math.abs(curSpd - prev.applied) < 0.25 then
+				av.Locomotion = { WalkSpeed = prev.base }
+			end
+		end
+	end
+end
 local wallCrystalLights: { Entity } = {}
 local gateLockSealEnt: Entity? = nil
 local gateLockLightEnt: Entity? = nil
@@ -150,7 +225,7 @@ local function getObjectiveText(player: Entity): string
 		end
 		return "PICK UP THE FORGED KEY CRYSTAL AT THE MOLD [E]"
 	elseif phase == "ESCAPE_CHASE" then
-		return "POWER DEAD — SPRINT [SHIFT] TO THE WHITE LIGHT!"
+		return "CAN'T STOP THEM — SPRINT [SHIFT] TO THE WHITE LIGHT!"
 	else
 		return "STAGE 2 CLEARED"
 	end
@@ -568,11 +643,20 @@ local function unlockCavernGate(player: Entity)
 		end)
 	end
 
-	-- Disable [F] Headlamp AND [R] Pulse for ALL Stage 2 players during the entire Final Chase!
+	-- Disable [R] Pulse for ALL Stage 2 players during the Final Chase; [F] Headlamp stays enabled (no freeze/stun/overheat)!
+	-- v1.4.3: Instantly refill stamina to 100 and ENABLE INFINITE ADRENALINE SPRINT for the 400u corridor chase!
 	for _, p in StageFlow.GetStage2Players() do
+		local st = getOrCreateStamina(p)
+		st.value = TideConfig.STAMINA_MAX
+		st.exhausted = false
+		st.regenDelay = 0.0
+		st.isSprinting = st.wantsSprint
+		sprintingByPlayer[p] = st.isSprinting
+		applyStage2MoveSpeed(p)
+		pushStamina(p, st, true, true)
 		Tools.SetToolsLocked(p, true)
 		Net.SendTo(p, TideConfig.Net.Alert, {
-			text = "POWER DEAD — SPRINT [SHIFT] TO THE WHITE LIGHT!",
+			text = "THE SHADOWS CANNOT BE STOPPED — RUN [SHIFT]!",
 			kind = "bell3",
 		})
 	end
@@ -580,7 +664,7 @@ local function unlockCavernGate(player: Entity)
 	-- Awaken ALL 3 Shadow Stalkers into UNSTOPPABLE ENRAGED_CHASE!
 	Stage2Stalkers.TriggerEnragedChase()
 	broadcastStage2State()
-	print(string.format("[GlassTide] Stage2: %s unlocked CavernExitGate! ALL LIGHTS OFF, [F]/[R] LOCKED -> ESCAPE_CHASE down 400u corridor!", player.Name))
+	print(string.format("[GlassTide] Stage2: %s unlocked CavernExitGate! [F] HEADLAMP ENABLED (NO STUN/OVERHEAT), [R] PULSE LOCKED -> ESCAPE_CHASE down 400u corridor!", player.Name))
 end
 
 local function tryMineCrystal(player: Entity): boolean
@@ -617,6 +701,11 @@ local function tryMineCrystal(player: Entity): boolean
 	if nearest.hitsLeft > 0 then
 		local ratio = 0.62 + 0.38 * (nearest.hitsLeft / TideConfig.STAGE2_CRYSTAL_HITS)
 		nearest.entity.Size = Vector3.new(nearest.origSize.X * ratio, nearest.origSize.Y * ratio, nearest.origSize.Z * ratio)
+		for child, cSz in nearest.childOrigSizes do
+			if child:IsAlive() then
+				child.Size = Vector3.new(cSz.X * ratio, cSz.Y * ratio, cSz.Z * ratio)
+			end
+		end
 		print(string.format("[GlassTide] Stage2: %s mined %s (hitsLeft=%d)", player.Name, nearest.name, nearest.hitsLeft))
 	else
 		nearest.broken = true
@@ -750,6 +839,15 @@ end
 function Stage2Cavern.OnPlayerEntered(player: Entity)
 	escapedPlayers[player] = nil
 	sprintingByPlayer[player] = false
+	stage1SprintSavedSpeed[player] = nil
+	local st = getOrCreateStamina(player)
+	st.value = TideConfig.STAMINA_MAX
+	st.exhausted = false
+	st.regenDelay = 0.0
+	st.isSprinting = false
+	st.wantsSprint = false
+	st.lastPos = nil
+	pushStamina(player, st, phase == "ESCAPE_CHASE", true)
 	Tools.SetToolsLocked(player, phase == "ESCAPE_CHASE")
 	applyStage2MoveSpeed(player)
 	equipPickaxe(player)
@@ -759,6 +857,15 @@ end
 function Stage2Cavern.OnPlayerLeft(player: Entity)
 	Stage2Cavern.ForceDrop(player)
 	sprintingByPlayer[player] = nil
+	stage1SprintSavedSpeed[player] = nil
+	local st = getOrCreateStamina(player)
+	st.value = TideConfig.STAMINA_MAX
+	st.exhausted = false
+	st.regenDelay = 0.0
+	st.isSprinting = false
+	st.wantsSprint = false
+	st.lastPos = nil
+	pushStamina(player, st, false, true)
 	Tools.SetToolsLocked(player, false)
 	local av = player.Avatar
 	if av and av:IsAlive() and av.Locomotion ~= nil then
@@ -766,6 +873,30 @@ function Stage2Cavern.OnPlayerLeft(player: Entity)
 	end
 	destroyPickaxe(player)
 	escapedPlayers[player] = nil
+end
+
+function Stage2Cavern.GetStaminaInfo(player: Entity): string
+	local st = getOrCreateStamina(player)
+	local inf = StageFlow.IsInStage2(player) and phase == "ESCAPE_CHASE"
+	return string.format("val=%.1f/%d sprinting=%s wants=%s exhausted=%s infinite=%s regenDelay=%.2f",
+		st.value, TideConfig.STAMINA_MAX, tostring(st.isSprinting), tostring(st.wantsSprint), tostring(st.exhausted), tostring(inf), st.regenDelay)
+end
+
+function Stage2Cavern.DebugTriggerEscapeChase(player: Entity)
+	if gateOpen then
+		return
+	end
+	phase = "UNLOCK_GATE"
+	local dKey = doorKeyEnt
+	if dKey and dKey:IsAlive() then
+		carryingByPlayer[player] = { kind = "DoorKey", entity = dKey }
+	end
+	unlockCavernGate(player)
+end
+
+function Stage2Cavern.DebugSetSprintIntent(player: Entity, wants: boolean)
+	local st = getOrCreateStamina(player)
+	st.wantsSprint = wants
 end
 
 function Stage2Cavern.Reset()
@@ -792,6 +923,16 @@ function Stage2Cavern.Reset()
 		if rec.entity:IsAlive() then
 			rec.entity.Size = rec.origSize
 			rec.entity.Position = rec.origPos
+			for child, cSz in rec.childOrigSizes do
+				if child:IsAlive() then
+					child.Size = cSz
+				end
+			end
+			for child, cLp in rec.childOrigLocalPos do
+				if child:IsAlive() then
+					child.LocalPosition = cLp
+				end
+			end
 			setTreeVisible(rec.entity, true)
 			local suffix = string.match(rec.name, "%d+$") or ""
 			local light = rec.entity:FindDescendant("WallCrystalLight_" .. suffix)
@@ -877,11 +1018,24 @@ function Stage2Cavern.Init()
 	end
 
 	Net.On(TideConfig.Net.SprintState, function(player: Entity, data)
-		if not StageFlow.IsInStage2(player) then
-			return
+		local st = getOrCreateStamina(player)
+		st.wantsSprint = (data.sprinting == true)
+		local infinite = StageFlow.IsInStage2(player) and phase == "ESCAPE_CHASE"
+		if not st.wantsSprint then
+			st.isSprinting = false
+			if StageFlow.IsInStage2(player) then
+				sprintingByPlayer[player] = false
+				applyStage2MoveSpeed(player)
+			else
+				setStage1SprintSpeed(player, false)
+			end
+			pushStamina(player, st, infinite, false)
+		elseif infinite then
+			st.isSprinting = true
+			sprintingByPlayer[player] = true
+			applyStage2MoveSpeed(player)
+			pushStamina(player, st, true, false)
 		end
-		sprintingByPlayer[player] = data.sprinting == true
-		applyStage2MoveSpeed(player)
 	end)
 
 	if exitGateEnt and exitGateEnt.Position then
@@ -895,11 +1049,23 @@ function Stage2Cavern.Init()
 	for _, name in TideConfig.STAGE2_WALL_CRYSTALS do
 		local ent = World.FindDescendant(name)
 		if ent and ent.Position and ent.Size then
+			local cSzMap: { [Entity]: Vector3 } = {}
+			local cLpMap: { [Entity]: Vector3 } = {}
+			for _, d in ent:Children() do
+				if d:IsAlive() and d.Shape ~= nil and d.Size then
+					cSzMap[d] = d.Size
+					if d.LocalPosition then
+						cLpMap[d] = d.LocalPosition
+					end
+				end
+			end
 			table.insert(wallCrystals, {
 				name = name,
 				entity = ent,
 				origSize = ent.Size,
 				origPos = ent.Position,
+				childOrigSizes = cSzMap,
+				childOrigLocalPos = cLpMap,
 				hitsLeft = TideConfig.STAGE2_CRYSTAL_HITS,
 				broken = false,
 			})
@@ -953,6 +1119,80 @@ function Stage2Cavern.Init()
 				continue
 			end
 			t += dt
+
+			-- v1.4.3 Server-Authoritative Stamina Tick (Stage 1 + Stage 2 normal; INFINITE in ESCAPE_CHASE!)
+			for _, p in Players.All() do
+				if not p:IsAlive() then
+					staminaByPlayer[p] = nil
+					stage1SprintSavedSpeed[p] = nil
+					continue
+				end
+				local st = getOrCreateStamina(p)
+				local inS2 = StageFlow.IsInStage2(p)
+				local infinite = inS2 and (phase == "ESCAPE_CHASE")
+				local av = p.Avatar
+				local isDead = StageFlow.IsPlayerDead(p)
+				local moving = false
+				if av and av:IsAlive() and av.Position then
+					local curP = av.Position
+					if st.lastPos then
+						local dx = curP.X - st.lastPos.X
+						local dz = curP.Z - st.lastPos.Z
+						if math.sqrt(dx * dx + dz * dz) / dt > 0.75 then
+							moving = true
+						end
+					end
+					st.lastPos = curP
+					if not moving and av.CharacterMoveIntent ~= nil and av.CharacterMoveIntent.HasInput then
+						moving = true
+					end
+				end
+
+				local wasSprinting = st.isSprinting
+				if isDead then
+					st.isSprinting = false
+					st.wantsSprint = false
+					st.value = TideConfig.STAMINA_MAX
+					st.exhausted = false
+					st.regenDelay = 0.0
+				elseif infinite then
+					st.value = TideConfig.STAMINA_MAX
+					st.exhausted = false
+					st.regenDelay = 0.0
+					st.isSprinting = st.wantsSprint
+				elseif st.wantsSprint and (not st.exhausted) and moving and st.value > 0 then
+					st.isSprinting = true
+					st.value = math.max(0, st.value - TideConfig.STAMINA_DRAIN_PER_SEC * dt)
+					st.regenDelay = TideConfig.STAMINA_REGEN_DELAY
+					if st.value <= 0.01 then
+						st.value = 0
+						st.exhausted = true
+						st.isSprinting = false
+						print(string.format("[GlassTide] Stamina EXHAUSTED for %s (sprint paused until >= %.0f)", p.Name, TideConfig.STAMINA_EXHAUST_RECOVER))
+					end
+				else
+					st.isSprinting = false
+					if st.regenDelay > 0 then
+						st.regenDelay = math.max(0, st.regenDelay - dt)
+					elseif st.value < TideConfig.STAMINA_MAX then
+						st.value = math.min(TideConfig.STAMINA_MAX, st.value + TideConfig.STAMINA_REGEN_PER_SEC * dt)
+						if st.exhausted and st.value >= TideConfig.STAMINA_EXHAUST_RECOVER then
+							st.exhausted = false
+							print(string.format("[GlassTide] Stamina RECOVERED for %s (>= %.0f)", p.Name, TideConfig.STAMINA_EXHAUST_RECOVER))
+						end
+					end
+				end
+
+				if st.isSprinting ~= wasSprinting then
+					if inS2 then
+						sprintingByPlayer[p] = st.isSprinting
+						applyStage2MoveSpeed(p)
+					else
+						setStage1SprintSpeed(p, st.isSprinting)
+					end
+				end
+				pushStamina(p, st, infinite, false)
+			end
 
 			local s2Players = StageFlow.GetStage2Players()
 			if #s2Players > 0 and phase ~= "ESCAPE_CHASE" and phase ~= "CLEARED" then

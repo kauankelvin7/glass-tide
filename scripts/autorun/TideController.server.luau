@@ -268,10 +268,7 @@ local function checkWaterContact(waterY: number)
 		if not player:IsAlive() or not char or not char:IsAlive() or not char.Position then
 			continue
 		end
-		if waterRespawning[player] or StageFlow.IsInStage2(player) then
-			continue
-		end
-		if now < (waterSpawnProtectUntil[player] or 0) then
+		if StageFlow.IsPlayerDead(player) or StageFlow.HasRespawnProtect(player) or StageFlow.IsInStage2(player) then
 			continue
 		end
 
@@ -279,45 +276,21 @@ local function checkWaterContact(waterY: number)
 		-- Safe Keeper's Dock (Y >= 23.5) is always dry; anywhere below it, touching water kills instantly
 		local avatarBottomY = pos.Y - 3.0
 		if pos.Y < TideConfig.SAFE_DOCK_MIN_Y and avatarBottomY <= (waterY + TideConfig.WATER_KILL_SURFACE_MARGIN) then
-			waterRespawning[player] = true
 			local dropped = LootCarry.ForceDrop(player)
-			local respawnDelay = TideConfig.PLAYER_RESPAWN_DELAY
-			waterSpawnProtectUntil[player] = now + respawnDelay + TideConfig.SPAWN_PROTECT_SECONDS
-
-			if char.Locomotion ~= nil then
-				char.Locomotion = { WalkSpeed = 0 }
-			end
-
 			print(string.format(
-				"[GlassTide] INSTANT WATER KILL: %s touched water (feetY=%.2f <= waterY=%.2f, dropped=%s)",
+				"[GlassTide] INSTANT WATER KILL: %s touched water (feetY=%.2f <= waterY=%.2f, dropped=%s -> GAME OVER)",
 				player.Name,
 				avatarBottomY,
 				waterY,
 				tostring(dropped)
 			))
-			Net.SendTo(player, TideConfig.Net.PlayerDeath, {
-				reason = "water",
-				duration = respawnDelay,
-			})
+			StageFlow.MarkPlayerDead(player, "water")
 			Net.SendTo(player, TideConfig.Net.Alert, {
 				text = if dropped
 					then "CONSUMED BY THE GLASS TIDE — RELIC DROPPED"
 					else "CONSUMED BY THE GLASS TIDE",
 				kind = "danger",
 			})
-
-			task.spawn(function()
-				task.wait(respawnDelay)
-				waterRespawning[player] = nil
-				local liveAv = player.Avatar
-				if player:IsAlive() and liveAv and liveAv:IsAlive() then
-					liveAv:MoveTo(TideConfig.DOCK_SPAWN_POS)
-					if liveAv.Locomotion ~= nil then
-						liveAv.Locomotion = { WalkSpeed = 16 }
-					end
-					print(string.format("[GlassTide] Respawned %s on Keeper's Dock after water kill", player.Name))
-				end
-			end)
 		end
 	end
 end

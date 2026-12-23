@@ -220,6 +220,7 @@ export type PixelButton = {
 	setText: (text: string) -> (),
 	setColors: (bg: Color, hoverBg: Color, hi: Color, lo: Color, textCol: Color) -> (),
 	onClick: (fn: () -> ()) -> (),
+	onHover: (fn: (hovered: boolean) -> ()) -> (),
 }
 
 function PixelUI.CreateButton(opts: ButtonOptions): PixelButton
@@ -238,6 +239,7 @@ function PixelUI.CreateButton(opts: ButtonOptions): PixelButton
 	local textCol = opts.TextColor or PixelUI.Palette.TEXT_PRIMARY
 	local isHovered = false
 	local isPressed = false
+	local hoverListeners: { (hovered: boolean) -> () } = {}
 
 	local root = World.Spawn({
 		Name = opts.Name,
@@ -307,6 +309,9 @@ function PixelUI.CreateButton(opts: ButtonOptions): PixelButton
 	root:On(Component.UIButton.HoverChanged, function(hovered: boolean)
 		isHovered = hovered
 		refreshVisual()
+		for _, fn in hoverListeners do
+			fn(hovered)
+		end
 	end)
 	root:On(Component.UIButton.Pressed, function()
 		isPressed = true
@@ -336,6 +341,9 @@ function PixelUI.CreateButton(opts: ButtonOptions): PixelButton
 			root:On(Component.UIButton.Clicked, function()
 				fn()
 			end)
+		end,
+		onHover = function(fn: (hovered: boolean) -> ())
+			table.insert(hoverListeners, fn)
 		end,
 	}
 end

@@ -1,8 +1,196 @@
 # Glass Tide — v1.0 Production Progress
 
 ## Current Status
-- **Active Milestone:** COMPLETE (`v1.3.4` True Pitch-Black Cavern & Pure Floating Red-Eyes Stalkers verified live — `0` errors, `0` warnings; `world.ldv` scene edits from earlier `v1.2.2–v1.3.1` await **`Ctrl+S`** in Studio per D17)
-- **Last Approved Milestone:** v1.3.4 True Pitch-Black Cavern + Pure Floating Red-Eyes Stalkers (**VERIFIED — 26 scripts clean, 0 errors, 0 warnings**)
+- **Active Milestone:** COMPLETE (`v1.4.3` Compact Pixel-Art Stamina Bar + Infinite Adrenaline Sprint in Stage 2 Final Chase — **30 scripts clean, 0 errors, 0 warnings**; press **`Ctrl+S`** in Studio if prior scene edits are unsaved!)
+- **Last Approved Milestone:** v1.4.3 (**VERIFIED — Stage 1 drain `100 -> 57.1 -> 0.0 (exhausted)`, regen `40.0`, Stage 2 `ESCAPE_CHASE` `6.5s+` sprint stays `100.0/100 infinite=true`, `∞ ADRENALINE` pill visible!**)
+
+---
+
+## v1.4.3 Gameplay Polish Scorecard — Compact Pixel-Art Stamina Bar & Infinite Final-Chase Sprint (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `30 scripts checked clean against the current Luduvo API. Nothing was changed.` `output_read(warn)` → **`lines: []`**. |
+| Task 1 — Stage 1 & Stage 2 Normal Stamina (Drain, Exhaustion, Delay, Regen) | **PASS** | Added tuning constants & `StaminaState` net message in [TideConfig.luau](scripts/shared/TideConfig.luau) (`max=100`, drain `22/s`, delay `0.75s`, regen `20/s`, exhaust recover `>= 20`) and server tick in [Stage2Cavern.server.luau](scripts/systems/Stage2Cavern.server.luau). Live proof: `BEFORE_SPRINT: val=100.0` → **`MID_SPRINT: val=57.1/100 sprinting=true walkSpd=23.20`** → **`EXHAUST_CHECK: val=0.0/100 sprinting=false exhausted=true walkSpd=16.0`** → **`REGEN_CHECK: val=40.0/100 exhausted=false`**. |
+| Task 1b — Stage 2 Final Chase Infinite Adrenaline Sprint (`6.5s+`) | **PASS** | Instant refill & `infinite=true` on `unlockCavernGate` → `ESCAPE_CHASE`. Live proof after **`6.5s` (`390 ticks`)** continuous sprint: **`CHASE_AFTER_6.5S: val=100.0/100 sprinting=true exhausted=false infinite=true walkSpd=23.20 phase=ESCAPE_CHASE`**. |
+| Task 2 — Compact 10-Segment Pixel-Art Stamina Bar & `∞ ADRENALINE` Pill | **PASS** | Added `StaminaBarFrame` (`140×14px`, `CornerRadius=0`, 10 segments, auto-hides at `100%`, bumped to `y=-64` after screenshot inspection to clear `[E] UPGRADE BENCH`) and `StaminaAdrenalinePill` (`y=-62`, pulsing crimson `∞ ADRENALINE`) in [TideHUD.client.luau](scripts/client/TideHUD.client.luau). **Capture (`steps/5884/media_0.png`):** crisp `6/10` cyan segments mid-sprint in Stage 1. Client Final Chase state: **`vis=false infPill=true val=100.0/100 sprinting=true exh=false inf=true`**. |
+
+---
+
+## v1.4.1 Polish & Bugfix Pass Scorecard (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `30 scripts checked clean against the current Luduvo API. Nothing was changed.` Zero new runtime errors/warnings (`seq 27968..28421`). |
+| Task 1 — Clean 12-Cube Grounded Sentinels & Tide Recovery ([SentinelAI.server.luau](scripts/systems/SentinelAI.server.luau)) | **PASS** | Rebuilt blueprint to **12 crisp blocks** (`3` foragers + `9` prowlers, `throwBlockIdx=7`), strictly grounded at **`groundY + 0.45u`** (`S1_LOW y=[8.45..14.45]`, `S2_LOW y=[8.45..8.47]`, `inOcean=0`, `badCol=0`). Verified automatic tide recovery across **`RISING_TIDE -> GLASS_SURGE -> EBB -> LOW_FLOOR`**: `TIDE RECOVERY (GLASS_SURGE->EBB / EBB->LOW_FLOOR): validated 12 grounded cubes`. |
+| Task 2 — Remove Vertical Spawn Beam ([SpawnFX.client.luau](scripts/client/SpawnFX.client.luau)) | **PASS** | Removed all `SpawnBeamCylinder` / `SpawnRing` parts (`grep`: 0 remaining). Replaced with tight **`Size = limb.Size * 1.08`** crimson silhouette shells on `Head/Torso/Arms/Legs` + soft crimson `PointLight` + `player_spawn_retro.ogg`. Live check: **`beams=0 badCol=0 soundCount=2 active=0`** (cleanly destroyed at `1.6s`). |
+| Task 3 — Dynamic Per-Stage Arcade CRT Art & Audio ([CavernBackdrop.client.luau](scripts/client/CavernBackdrop.client.luau), [LobbyHUD.client.luau](scripts/client/LobbyHUD.client.luau), [SoundFX.client.luau](scripts/client/SoundFX.client.luau)) | **PASS** | Generated `arcade_cavern_0..7.png` (`960×540`, `4× NEAREST`, zero AI) via [generate_cavern_frames.py](tools/generate_cavern_frames.py). Wired `STAGE_ARCADE_THEMES`: **Stage 1** = sunset ocean + `ocean_ambient.ogg`; **Stage 2** = `0.12s` static flash → pitch-black cavern with 3 pairs of blinking/glaring crimson red eyes + **`cavern_ambient.ogg` + `stalker_roar.ogg` stinger** (Stage 2 strictly locked when `maxUnlockedStage < 2`). |
+| Task 4 — Refined Arcade Cabinet + Bottom Control Deck ([ArcadeDeckSprites.client.luau](scripts/client/ArcadeDeckSprites.client.luau), [generate_arcade_deck.py](tools/generate_arcade_deck.py)) | **PASS** | Added CRT glass reflection highlights, stepped brass/crimson trim, and bottom Control Deck featuring classic **red ball-top Joystick**, glowing **`¢ INSERT COIN`**, `1P–5P • FREE PLAY`, and **4 convex cyan/amber/crimson/emerald Push-Buttons** with click flash. |
+| Visual Verification Captures | **PASS** | **Shot 1 (`steps/5745/media_0.png`):** Stage 1 Arcade Cabinet (sunset ocean + Joystick / `INSERT COIN` / 4 Push-Buttons deck). **Shot 2 (`steps/5753/media_0.png`):** Stage 2 Horror Cavern Arcade Screen (3 pairs of glaring/blinking crimson eyes + crimson CRT bezel + `[ ENTER STAGE 2 ]`). **Shot 3 (`steps/5779/media_0.png`):** Stage 1 ruins with clean grounded 12-cube Sentinel shards (`y=8.45 / 14.45`). |
+| `Stats.Frame <= 16.6 ms` | **UNVERIFIED** | Not sampled via `Stats.Frame` in this headless/stepped capture pass (fewer Sentinel blocks: `32 → 12`, zero spawn cylinders/rings). |
+
+---
+
+## v1.4.0 Sentinel Evolution Scorecard — Scattered Crystal-Foraging Cubes & Touch-Triggered Reassembly (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `28 scripts checked clean against the current Luduvo API. Nothing was changed.` (fixed strict union annotation on `role` in [SentinelAI.server.luau](scripts/systems/SentinelAI.server.luau)). Zero new runtime errors/warnings (`seq 27968..28292`). |
+| Task 1 — Clean Server Relic-Take Hooks ([LootCarry.server.luau](scripts/systems/LootCarry.server.luau)) | **PASS** | Fixed Y-offset pickup failure & stale `restPos` during carry. Added `GetRelocatableRelic(originPos, maxZ, excludeNames)`, `SentinelTakeRelic(relic, sentinelId)`, `SentinelMoveRelic(relic, worldPos, rot?)`, and `SentinelDropRelic(relic, dryGroundPos)` with explicit `sentinelId` ownership (hover-reset disabled while locked, `badCol=0`, immediately pickable via `[E]` after drop). |
+| Task 2 — `SCATTERED_FORAGE` (Independent Crystal-Seeking Cubes, Zero Clumping, Anti-Ocean Guard) | **PASS** | Default non-chase state spreads all `32` cubes per Sentinel (`5` foragers + `27` prowlers) across dry ruins (`Z > 34.5`, `Y < 21.8`, `minAboveW >= 0.87..8.01`, **`inOcean=0`, `badCol=0`**). **Live pickup & hide proof:** `CoralSentinel_1` locked **`BrassAstrolabe_1`** (`-15.5,16.1,48.0`) → carried mid-air at `(-7.09,16.09,59.38)` → dropped cleanly at **`(-19.00,9.70,108.00)`** (`dZ=+60.0u`, `badCol=0`, `vis=true`, `pickable=true`). `CoralSentinel_2` independently locked **`QuartzCore_1`** (`-12.0,9.8,92.0`) and carried it toward **`(-12.0,3.5,178.0)`** (`dZ=+86.0u`). |
+| Task 3 — `REASSEMBLE_ON_TOUCH` Ambush Trigger (`<= 3.0u`, `0.85s` fair beat → `CHASE`) | **PASS** | Player moved to `2.00u` XZ from `CoralSentinel_1` cube `#6 (-6.90,14.95,58.47)` → triggered **`SCATTERED_FORAGE -> REASSEMBLE_ON_TOUCH`** anchored exact at **`(-6.90,16.20,58.47)`** (`sentinel_reform.ogg` + crimson pulse). At **`t=0.37s`**: `PLAYER_DEAD=false`, all `32` cubes converging magnetically (`x=[-14.6..6.8] z=[52.2..92.2]`, `inOcean=0`, `badCol=0`). At **`t=0.87s`**: transitioned **`REASSEMBLE_ON_TOUCH -> CHASE`**, executed lethal strike (`GAME OVER`), and disassembled cleanly back into **`SCATTERED_FORAGE`**. |
+| Visual Verification Captures | **PASS** | **Shot 1 (`steps/5579/media_0.png`):** `SCATTERED_FORAGE` — glowing cyan Sentinel cubes spread across the sunken ruins with the 5 foraging cubes actively orbiting & carrying **`BrassAstrolabe_1`**. **Shot 2 (`steps/5593/media_0.png`):** `REASSEMBLE_ON_TOUCH` — stream of glowing crystal cubes rocketing magnetically from deep inside the ruins straight onto the touched cube beside the Bell-Diver player (`PLAYER_DEAD=false`). |
+| `Stats.Frame <= 16.6 ms` | **UNVERIFIED** | Not sampled via `Stats.Frame` in this headless/stepped capture pass (`SentinelAI` reuses the existing 32 pooled crystal block entities per Sentinel with 0 runtime spawns). |
+
+---
+
+## v1.3.14 Lobby Visual Polish Scorecard — Animated 16-Bit Pixel-Art Sunset Ocean & Minimalist Arcade Screen (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `28 scripts checked clean against the current Luduvo API. Nothing was changed.` Zero new runtime errors/warnings (`seq 27968..28190`; only pre-fix `08:55:45` instruction-budget error appeared before `staticBaseBuf` + async `task.wait()` fix). |
+| Task 1 — Deterministic 8-Frame Pixel-Art Sunset Ocean (`ZERO AI art`, seed `42`) | **PASS** | Generated `assets/icons/arcade_sunset_0..7.png` (`960×540`, `240×135` `4× NEAREST`) via [generate_sunset_frames.py](tools/generate_sunset_frames.py) and built zero-import runtime module [SunsetBackdrop.client.luau](scripts/client/SunsetBackdrop.client.luau) (`staticBaseBuf` + `buffer.copy` + async `task.wait()` → `frames=8`, distinct assets `...2624,2662..2668`). |
+| Task 2 — Decluttered Minimalist Arcade Screen & Readability Polish | **PASS** | Updated [LobbyHUD.client.luau](scripts/client/LobbyHUD.client.luau): single compact score strip (`SHARDS 0 • RUNS 0 • BEST 0 • RELICS 0/4`), floating `GLASS TIDE` title + crisp `TitleSubtitleBg` (`432×20`, `0.68` opacity) so subtitle stays legible over drifting clouds, compact `252×36` `[ START EXPEDITION ]`, `160×28` twin Stage Select pills (`maxUnlockedStage >= 2` lock preserved), high-contrast `ReadyStatusBg` (`244×20`, `0.88` opacity, `#FFF3B8` ↔ `AMBER_HI` blink), and single-line coin-deck footer. |
+| Automatic `TITLE_READY` Render & Live Animation Proof (Zero Manual Console Writes) | **PASS** | Fresh `playtest(play)` → `step(150)` → **Shot 1 (`steps/5498/media_0.png`)** rendered the full sunset ocean automatically post-boot. **`step(48)` → Shot 2 (`steps/5504/media_0.png`)** verified live animation numerically: **`OCEAN 5498 vs 5504: 7399/55650 (13.30%), mean_maxdiff=17.75`**, **`CLOUDS: 587/58000 (1.01%)`**; **`5457 vs 5498`**: **`OCEAN 20.25%` / `CLOUDS 7.59%`**. |
+| Clean Launch Into Gameplay (`[Enter]`) | **PASS** | Queued `Enter` → `step(40)`: **`LAUNCH_V1314 titleOpen=false overlayVis=false moveChar=true`**. |
+| `Stats.Frame <= 16.6 ms` | **UNVERIFIED** | Not sampled via `Stats.Frame` in this headless/stepped capture pass (`SunsetBackdrop` swaps pre-built `DynamicImage` asset IDs at `~6 FPS` with zero per-frame pixel drawing). |
+
+---
+
+## v1.3.13.1 Quick Fix Scorecard — Deep Back-of-Map Sentinel Relic Hiding (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` | **PASS** | `27 scripts checked clean against the current Luduvo API.` |
+| 8 Verified `HIDDEN_STASH_SPOTS` (`Z >= 95`, dry ground) | **PASS** | Added 8 tucked-away hiding spots (`Z = 108..178`) in [SentinelAI.server.luau](scripts/systems/SentinelAI.server.luau) + caught float-boundary `2.00 >= 2.00` issue on `DeepVault` (`waterY + 1.0` → `waterY + 0.85`). Live check: **`SPOTS_VALID=8/8`**. |
+| Smart Source & Destination Selection | **PASS** | Added `maxZ` filter & lowest-`Z` Dock-proximity priority to `LootCarry.FindRelocatableRelic` ([LootCarry.server.luau](scripts/systems/LootCarry.server.luau)). Enforced `dest.Z >= 95`, `dest.Z > oldPos.Z + 18`, further from nearest active Stage 1 player, and `computeSmartPath` routing across ramps during `CARRY`. Live proof: **`FETCH BrassAstrolabe_1 from (-15.5,16.1,48.0) -> (-12.0,3.5,178.0)`** (`dZ = +130.0u`, `dest.Z = 178.0 >= 95.0`, **`DEEP_RELIC_IGNORED=true`**). |
+
+---
+
+## v1.3.13 Quick Tuning Scorecard — `[F]` Headlamp Enabled in Stage 2 Final Chase (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `27 scripts checked clean against the current Luduvo API.` Zero script errors/warnings (`output_read(warn)` → `lines: []`). Caught & fixed 64-byte `Net` field limit on `GlassTide_Stage2State.objective` live! |
+| Re-enable `[F]` Headlamp & Disable `9s` Overheat in Final Chase | **PASS** | Updated [Tools.server.luau](scripts/systems/Tools.server.luau) (`SetToolsLocked` keeps `[F]` usable & clears overheat/stress; `ReportHeadlampStalkerExposure` skips overheat when locked; `ToolAction` locks ONLY `pulse`), [CavernZone.client.luau](scripts/client/CavernZone.client.luau) (removed `stage2ToolsLocked`/`stage2Chase` beam shutoff; `fogEnd=75 fogStart=4`), and [TideHUD.client.luau](scripts/client/TideHUD.client.luau) (`[F]` shows `ON`/`OFF` while `[R]` shows `DEAD`). Live proof after simulated `5.0s` direct Stalker exposure: **`CHASE_HEADLAMP_PROOF lanternOn=true overheat=0.00`**. |
+| Stalkers 100% Unstoppable (`ENRAGED_CHASE`) & `[R]` Disabled | **PASS** | All 3 `ShadowStalker_1..3` entered and remained locked in `ENRAGED_CHASE` (zero freeze/slow on `[F]` illumination; `[R]` Pulse displays `DEAD` and rejects activation). |
+| Updated Final Chase HUD Banner & Visual Proof | **PASS** | Updated [Stage2HUD.client.luau](scripts/client/Stage2HUD.client.luau) header (`"THE SHADOWS CANNOT BE STOPPED — SPRINT [SHIFT]!"`) and [Stage2Cavern.server.luau](scripts/systems/Stage2Cavern.server.luau) objective (`"CAN'T STOP THEM — SPRINT [SHIFT] TO THE WHITE LIGHT!"`, ≤64 bytes). **Capture (`steps/5261/media_0.png`):** `[F] ON` illuminates `CavernEscapeCorridor` floor, walls & glowing amethyst arch spire (`DecorCrystal_Corr_2`) while `[R]` reads `DEAD`. |
+
+---
+
+## v1.3.12 Update Scorecard — Sentinel Relic Relocation, Stage 2 Wall Crystal Rebuild & Decor Crystals (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `27 scripts checked clean against the current Luduvo API.` Zero script runtime errors/warnings (only 1 rolled-back Edit Mode `command_run` message at `08:22:57`). |
+| Task 1 — Stage 1 Sentinel `RELOCATE_RELIC` AI (Carry, Drop & `[R]` Stun Interrupt) | **PASS** | Added safe relocation helpers in [LootCarry.server.luau](scripts/systems/LootCarry.server.luau) (`FindRelocatableRelic`, `ClaimRelicForSentinel`, `MoveSentinelRelic`, `ReleaseRelicFromSentinel`) + `RELOCATE_RELIC` sub-state (`25s` cooldown) in [SentinelAI.server.luau](scripts/systems/SentinelAI.server.luau). Live proof: `QuartzCore_1` lifted at `(-12.0,10.0,92.0)` → carried right in front of `CoralSentinel_1`'s core (`sPos=(-4.40,10.20,92) qPos=(-2.65,10.40,92) badCol=0`, **Shot 1 `steps/5117/media_0.png`**) → delivered cleanly to **`(10.0,9.72,92.0)`** (`aboveWater=7.04 pickable=true badCol=0`). **Stun interrupt:** `SentinelAI.Stun(2.0)` immediately dropped carried relic safely onto dry ground (`qPos=(4.45,9.5,92.0) waterY=2.2 pickable=true badCol=0`). |
+| Task 2 — Audit & Rebuild All 10 Stage 2 `CavernWallCrystal_1..10` | **PASS** | **Audit found:** old clusters floated **`1.65u – 7.18u`** off rock walls (`W1..W6`, `E7..E12`) as blunt rectangular boxes (`1.15×4.20×1.15`). **Rebuilt in Edit Mode:** 10 slender razor-sharp **4-spire `Cone` clusters** (`CavernWallCrystal_1..10` + `CrystalSpireA/B/C_<i>` + `WallCrystalLight_<i>`, `LuminousQuartz`, `badCol=0`), firmly anchored **`0.28u – 0.36u`** into the rock cliff faces (`WC_1..10` shifted outward so bases embed cleanly and sharp tips thrust out into cavern). Updated [Stage2Cavern.server.luau](scripts/systems/Stage2Cavern.server.luau) so hits shrink all child spires cleanly. **3-hit `[E]` pickaxe mining verified:** `MINING_PROOF carrying=true c1Vis=false phase=MINE_CRYSTALS cart=0`. |
+| Task 3 — Decorative Amethyst Cavern Crystals (`CavernDecorCrystals`) | **PASS** | Added subtle moody **`CavernAmethystDecor`** material (`emissiveStrength=0.22`, `inkWeight=0.0`) in [VitreousMaterials.server.luau](scripts/systems/VitreousMaterials.server.luau) and created **`24`** non-collidable spires inside `GlassTideStage2/CavernDecorCrystals` (`12` ceiling/stalactite hanging, `6` high West/East cliff ledges, `6` upper escape corridor arches; **`badCol=0`**, 0 extra `PointLight`s). |
+| Visual Verification Captures | **PASS** | **Shot 1 (`steps/5117/media_0.png`):** `CoralSentinel_1` carrying `QuartzCore_1` across the sunken ruins. **Shot 2 (`steps/5136/media_0.png`, `steps/5142/media_0.png`):** sharp luminous cyan `CavernWallCrystal_1` (`LuminousQuartz`) embedded in rock wall + amethyst `DecorCrystal_Ceil_1` hanging in ceiling shadow. **Shot 2b (`steps/5182/media_0.png`):** outward-shifted `CavernWallCrystal_1` (`3958.65`) silhouette cleanly rooted in `S2_RockCliff_W1` *(note: single `steps/5173` capture hit a transient black frame on `LuminousQuartz` — re-verified bright cyan in `steps/5142` and clean cone geometry in `steps/5182`)*. |
+| `Stats.Frame <= 16.6 ms` | **UNVERIFIED** | `Stats.Frame` returned `nil` (`-1000.00 ms` sentinel) in client `lua_run` console. 0 extra `PointLight`s added in `CavernDecorCrystals`. |
+
+---
+
+## v1.3.11 Lobby Upgrade Scorecard — Fullscreen Arcade Cabinet CRT Frame & Power-On Boot (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `27 scripts checked clean against the current Luduvo API.` Zero script errors/warnings (`output_read(warn)` → `lines: []`). |
+| Task 1 — Fullscreen `1.0×1.0` Arcade Cabinet Bezel & Stepped CRT Corners | **PASS** | Rebuilt `TitleOverlay` with `UIScreenInsets = None` in [LobbyHUD.client.luau](scripts/client/LobbyHUD.client.luau): opaque `#0D0B12` outer casing on all 4 edges, stepped brass/cyan trim, 12 speaker grille vents per side, top alternating **`★ GLASS TIDE ★`** marquee flanked by pixel Bell & Shard icons, bottom control-deck with two glowing red-amber **`[ ¢ INSERT COIN ]`** slots & key legend, recessed `#06090F` CRT viewport with horizontal `crt_scanlines`. Generated 4 stepped pixel-art CRT corner masks (`crt_corner_tl/tr/bl/br`, `96×96 px`, zero AI art) in [generate_pixel_icons.py](tools/generate_pixel_icons.py) / [PixelIcons.client.luau](scripts/client/PixelIcons.client.luau). |
+| Task 2 — `arcade_poweron.ogg` & CRT Power-On Boot Sequence | **PASS** | Synthesized in [generate_audio.py](tools/generate_audio.py) (seed `42`: switch clunk + CRT degauss hum + high-voltage flyback whine + `G5→C6` ROM boot blip): **`peak=-1.20 dBFS \| rms=-10.70 dBFS \| dur=1.25s`**, imported in [project.json](project.json) as **`2449958197289549936`**, wired in [SoundFX.client.luau](scripts/client/SoundFX.client.luau). Driven via `LobbyHUD.UpdateBoot(dt)` (`dt` clamped to `0.05s`, skip-able via `Enter`/`Space`/click). Live progression: **`BOOT state=TITLE_READY history=[BLACK -> BEAM_EXPAND -> ROM_BOOT -> TITLE_READY] titleOpen=true mouseBehavior=Default mouseCursor=Arrow moveChar=false`**. |
+| Task 3 — Clean Launch Into Gameplay | **PASS** | Pressing `[Enter]` (`[ START EXPEDITION ]`): **`LAUNCHED titleOpen=false overlayVis=false moveChar=true`**. Stage 2 lock unchanged (`LobbyStageSelector.Visible = maxUnlockedStage >= 2`, `LockedStage1Badge` shown when `< 2`). |
+| Visual Captures | **PASS** | **Shot 1 (`steps/5028/media_0.png`):** Mid-boot CRT electron beam + 3 monospace ROM boot lines inside the fullscreen cabinet bezel *(composite preview of beam + ROM lines while paused for turn latency)*. **Shot 2 (`steps/5020/media_0.png`):** Fullscreen `1.0×1.0` Arcade Cabinet Title Screen with stepped CRT corners, marquee, scanlines, blinking Start button & bottom `[ ¢ INSERT COIN ]` bezel. |
+
+---
+
+## v1.3.10 Polish Scorecard — Retro Red Materialization Spawn Glow & 8-Bit Spawn Sound (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `27 scripts checked clean against the current Luduvo API.` Zero script errors/warnings (`output_read(warn)` → `lines: []`). Fixed `World.Viewport.Camera.Position` & `TransparencyInit` types on [SpawnFX.client.luau](scripts/client/SpawnFX.client.luau) and registered via `script.register`. |
+| Task 1 — `player_spawn_retro.ogg` (Python DSP, seed `42`, peak ≤ `-1 dBFS`) | **PASS** | Synthesized in [generate_audio.py](tools/generate_audio.py) (`220→660→1100→1320 Hz` pulse/square sweep + `26 Hz` shimmer vibrato + `C6-E6-G6` lock-in chime): **`peak=-1.20 dBFS | rms=-5.64 dBFS | dur=0.85s`** (`15K`). Imported into [project.json](project.json) as **`2449958197289549934`** (`220000000000006e`), wired in [SoundFX.client.luau](scripts/client/SoundFX.client.luau) via `SpawnFX.BindPlayAudio` (respects `[M]` mute). |
+| Task 2 — `PlayerSpawnedFX` Network Event & Triggers | **PASS** | Added `PlayerSpawnedFX` in [TideConfig.luau](scripts/shared/TideConfig.luau); broadcast on expedition launch ([MatchFlow.server.luau](scripts/systems/MatchFlow.server.luau)), `[ RESTART ]` revive, Stage 2 entry & Stage 1 return ([StageFlow.server.luau](scripts/systems/StageFlow.server.luau)). Live counter: `soundCount=1` (Expedition Start) → `soundCount=2` (`[ RESTART ]` revive) → `soundCount=3` (live `Net.SendAll`). |
+| Task 2b — Glowing Crimson Aura, `PointLight`, 1P Safety & Cleanup (`dt` clamped!) | **PASS** | Built [SpawnFX.client.luau](scripts/client/SpawnFX.client.luau) (`dt = math.min(rawDt, 0.05)` so frame hitches never truncate the `1.6s` effect!): `SpawnBeamCylinder` (`SirenRubyActive` animated crimson energy bands), 2 ascending rings (`SirenBeaconCore` + `SirenRubyActive`), pulsing `~8 Hz` crimson `PointLight` (`Range=14u`), forced First-Person mesh hide + crimson screen-edge shimmer, `badCol=0` (`testCol=false testBody=false`), and automatic cleanup (`active=0`, 0 leaked parts). |
+| Visual Verification Capture | **PASS** | `steps/4973/media_0.png` — glowing crimson-red materialization beam & 2 ascending energy rings wrapping the Bell-Diver player on The Keeper's Dock (note: `Preview` spawned static frame while paused to bypass wall-clock MCP turn latency; real `SpawnFX` uses identical meshes/materials + `stripCollision` -> `badCol=0`). |
+
+---
+
+## v1.3.9.1 Hotfix Scorecard — Smart Stair-Climbing & Anti-Oscillation Sentinel AI (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `26 scripts checked clean against the current Luduvo API.` Zero script errors/warnings (`output_read(warn)` → `lines: []`). |
+| Task 1 — True Stair / Step-Up Recognition (`CheckStairStep`) | **PASS** | Root cause diagnosed live: `RampStepTrim_2/3` (`nY=0.52`) & sloped ramp faces triggered `LOW` sphere hits while upper clearance was clear, causing side-sliding & ping-pong. Added `MonsterNav.CheckStairStep` in [MonsterNav.server.luau](scripts/systems/MonsterNav.server.luau) (upper checks at `Y+2.4` & `Y+3.2`, `r=0.30`, ignoring downward ceiling undersides `nY < -0.50` / degenerate `mag < 0.10` overlap normals so `ChimneyExitRamp` never causes false walls + straight-down `landingY` check `<= 2.0u`, `>= waterY+0.8`, `< 23.0`). Tightened `sampleDryGround` `maxStepUp = 2.6`. |
+| Task 2 — Smart Navigation (`World.Navigation` + `RUIN_NODES` BFS + `0.9s` Hysteresis + `1.0s` Watchdog) | **PASS** | Verified native `World.Navigation:ComputePath` works live (`Vault->Mid`, `Mid->Upper`, `Vault->Upper` all `Complete`). Wired `computeSmartPath` (safe-zone filtered `Z > 33.0, Y < 23.0, >= waterY+0.8`) with 14-node connected `RUIN_NODES` BFS fallback, `0.9s` / `3.0u+` committed steering hysteresis (`steerStateByRoot`), and `1.0s` `< 1.2u` stuck/oscillation watchdog in [SentinelAI.server.luau](scripts/systems/SentinelAI.server.luau). |
+| Live Staircase Chase Proof #1 (`UpperToMidRamp`, `4.0s`) | **PASS** | `CoralSentinel_1` at `(0.00,10.55,77.50)` → player at `(0.0,17.0,56.0)` (`waterY=5.93`). **`X=0.00` exact** all the way up: `t=0.00s (0.00,10.55,77.50)` → `0.25s (0.00,10.87,73.81)` → `0.50s (0.00,12.34,69.60)` → `0.75s (0.00,13.72,65.91)` → `1.00s (0.00,15.38,61.70)` → `1.25s (-0.32,16.16,60.46)` (struck player & descended smoothly back to `groundY=8.00`, `badCol=0`, zero oscillation, zero false `SHATTER_BYPASS`). |
+| Live Staircase Chase Proof #2 (`MidToVaultRamp`, under `ChimneyExitRamp`, `4.0s`) | **PASS** | `CoralSentinel_1` at `(0.00,4.20,130.00)` → player at `(0.0,11.0,108.0)` (`waterY=1.00`). Routed cleanly up under overhead bridge with **zero `SHATTER_BYPASS`** and zero bridge snapping: `t=0.00s (0.00,4.20,130.00)` → `0.25s (1.41,4.80,126.03)` → `0.50s (2.64,6.01,122.55)` → `0.75s (4.05,7.55,118.58)` → `1.00s (4.91,8.91,115.03)` → `1.25s (2.50,10.11,111.57)` → `1.50s (1.74,10.21,112.24)` (struck player & descended monotonically `10.21→4.20`, `badCol=0`). |
+
+---
+
+## v1.3.9 Gameplay & Polish Scorecard — Black-Screen `GAME OVER` & Sentinel Crystal-Block Shock Throw (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `26 scripts checked clean against the current Luduvo API.` Zero script errors/warnings (`output_read(warn)` → `lines: []`). Fixed zero-field `Net.ToServer("GlassTide_RestartRequest")` payload rule in [TideConfig.luau](scripts/shared/TideConfig.luau) & [LobbyHUD.client.luau](scripts/client/LobbyHUD.client.luau). |
+| Task 1 — Deterministic Sad `GAME OVER` Music & SFX | **PASS** | Pure Python DSP (seed `42`, peak ≤ `-1.2 dBFS`), imported into `project.json`: `gameover_sad.ogg` (`2449958197289549931`, `-1.50 dBFS`, `15.20s` `Am→F→Dm→E7` loop), `sentinel_throw.ogg` (`2449958197289549932`, `-1.20 dBFS`, `0.55s`), `sentinel_shock_hit.ogg` (`2449958197289549933`, `-1.20 dBFS`, `0.65s`). Wired in [SoundFX.client.luau](scripts/client/SoundFX.client.luau) via `LobbyHUD.BindGameOverMusic` (respects `[M]` mute). |
+| Task 1b — Full Black-Screen `GAME OVER` Overlay & `[ RESTART ]` | **PASS** | All deaths (water, sentinel, stalker) route through `StageFlow.MarkPlayerDead` in [StageFlow.server.luau](scripts/systems/StageFlow.server.luau) (zero auto-respawn). **Shot 1** (`steps/4593/media_0.png`): solid `#000000` fade, crimson `GAME OVER`, `CONSUMED BY THE GLASS TIDE`, chunky `[ RESTART ]` button (`gameOverOpen=true mouseBehavior=Default mouseCursor=Arrow moveChar=false goMusicVol=0.72`). Pressing `[Enter]` (`[ RESTART ]`) verified live: **`CLIENT_RESTART gameOverOpen=false goMusicVol=0.00 moveChar=true pos=(0.00,28.00,-9.00)`**, **`SERVER_RESTART isDead=false protect=false walkSpeed=16.00 pos=(0.00,28.00,-9.00)`**. |
+| Task 2 — `CoralSentinel_1` Crystal-Block Shock Throw (Wall-Stop + Non-Lethal Slow) | **PASS** | Added 3-phase throw (`CHARGE` `0.45s` → `FLY` `46 u/s` → `RETURN` `0.45s`) detaching crystal block `#19` in [SentinelAI.server.luau](scripts/systems/SentinelAI.server.luau). **Wall-stop check:** obstructed shot stopped cleanly at `MidArchKeystone (0.0,21.4,84.6)` and returned (`phase=RETURN`). **Clear-LOS autonomous hit (`17u`, `Z=96→113`):** non-lethal (**`isDead=false`**), exact `0.65×` slow (**`ws=10.40`** from `16.00`), block magnetically returned (**`phase=IDLE blk=0`**, **`badCol=0`**), and `WalkSpeed` restored cleanly (**`ws=16.00`**) after `3.0s`. |
+| Task 2b — Mid-Throw & `SHOCKED — SLOWED` Badge Captures | **PASS** | **Shot 2** (`steps/4704/media_0.png`): sculpted 32-block `CoralSentinel_1` with detached electric-cyan crystal cube flying mid-air between Sentinel and Bell-Diver player (`ws=10.40`). **Shot 2b** (`steps/4736/media_0.png`): crisp pixel-art **`SHOCKED — SLOWED`** badge centered cleanly below modifier banner in [TideHUD.client.luau](scripts/client/TideHUD.client.luau) with zero overlap. |
+
+---
+
+## v1.3.8 Lobby Polish Scorecard — Retro Pixel-Art Arcade Cabinet & 8-Bit SFX (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `26 scripts checked clean against the current Luduvo API.` Zero script errors/warnings (resolved cyclic `SoundFX`/`LobbyHUD` require via `LobbyHUD.BindArcadeSFX`). |
+| Task 1 — Pixel-Art Arcade Cabinet & CRT Screen (`CornerRadius = 0`) | **PASS** | Rebuilt `TitleOverlay` in [LobbyHUD.client.luau](scripts/client/LobbyHUD.client.luau): `628×496` `#121018` casing, stepped brass/cyan trim, corner rivets, left/right speaker-grille vents, glowing alternating `★ GLASS TIDE ★` `PressStart2P` marquee, `#070B11` CRT screen with tiled `crt_scanlines` (`128×256` generated in [generate_pixel_icons.py](tools/generate_pixel_icons.py) / [PixelIcons.client.luau](scripts/client/PixelIcons.client.luau)), arcade high-score strip, blinking `►` cursor & `PRESS START` pulse, glowing `¢` coin-return slots & `1P–5P CO-OP • CREDITS: FREE PLAY • [ENTER] START` footer. |
+| Task 1b — Progressive Stage Select Lock | **PASS** | **Shot 1** (`steps/4526/media_0.png`, `maxUnlockedStage=1`): Stage 2 100% hidden (`STAGE 1: SUNKEN RUINS` only, amber marquee alternation). **Shot 2** (`steps/4513/media_0.png`, `maxUnlockedStage=2`): `— SELECT STAGE —` with `► STAGE 1: RUINS` / `STAGE 2: CAVERN` (cyan marquee). |
+| Task 2 — 4 Imported 8-Bit Arcade Chiptune `.ogg` SFX | **PASS** | Synthesized via pure Python DSP in [generate_audio.py](tools/generate_audio.py) (seed `42`, peak ≤ `-1.2 dBFS`), imported via `audio.import`: `arcade_hover.ogg` (`2449958197289549926`, `-1.50 dBFS`), `arcade_click.ogg` (`2449958197289549927`, `-1.20 dBFS`), `arcade_start.ogg` (`2449958197289549928`, `-1.20 dBFS`), `arcade_back.ogg` (`2449958197289549929`, `-1.50 dBFS`). Wired via `PixelUI.PixelButton.onHover`/`onClick` + `SoundFX.PlayArcade` (respects `[M]` mute). |
+| Cursor & Live Start Launch Proof | **PASS** | `titleOpen=true mouseBehavior=Default mouseCursor=Arrow moveChar=false muted=false` → pressing `[Enter]` logged `ArcadeSFX: start` → `LobbyAction(ready)` → `MatchFlow: EXPEDITION #1 started (modifier=CALM EBB)`. |
+
+---
+
+## v1.3.7.1 Refinement Scorecard — Sculpted Limbless Crystal Figure & Gap-Squeezing Shatter (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `26 scripts checked clean against the current Luduvo API.` Zero runtime errors/warnings (`lines: []`). |
+| Sculpted Cohesive 32-Block Figure (`NO arms/legs`, not a loose cloud) | **PASS** | Rebuilt blueprint in [SentinelAI.server.luau](scripts/systems/SentinelAI.server.luau): tapered lower keel (6), armored chest + pulsing heart core (10), broad jagged shoulders/mantle (6), sculpted visor-head with glowing cyan face-slit & 4 flaring crown fins (10) = **32 tightly fused blocks**, `±2.2–3.2%` cohesive breathing (`visLimbs=0`, `badCol=0`). **Shot 1** (`steps/4427/media_0.png`) shows unmistakable floating crystal guardian silhouette. |
+| Gap / Crack / Hole-Squeezing `SHATTER_BYPASS` (`0.45u` mini cubes) | **PASS** | Added 5×5 `Physics.Spherecast` (`r=0.30u`) gap/crack scanner ahead of `SIDE` fallback. Live test across a `1.4u` vertical crack (`GapWallL/R` at `X=±4.2, Z=95`): detected **`[GAP]`** (`seq 541`: `SHATTER_BYPASS [GAP]: BURST (32x 0.45u mini cubes!) -> entry=(0.0,21.8,96.0) -> exit=(0.0,21.8,88.0)`), verified **`SIDE`** fallback swarming at `maxVel=24.2` (`steps/4453/media_0.png`), and smooth size re-molding back into `restSize`/`restOffset` on `REFORM` (`minAboveWater=0.90..2.45`, zero ocean falls). |
+
+---
+
+## v1.3.7 Stage 1 Sentinel Redesign Scorecard — Limbless 32-Block Crystal Construct & Physics Shatter Swarm (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `26 scripts checked clean against the current Luduvo API.` Zero runtime errors/warnings (`output_read(warn)` → `lines: []`). |
+| Task 1 — Limbless 32-Block Crystal-Cluster Body (`NO arms/legs`) | **PASS** | Rebuilt [SentinelAI.server.luau](scripts/systems/SentinelAI.server.luau) using exact 32-block monolith blueprint (4 `SentinelCoreCel` + 12 inner + 16 outer `CoralGlass`/`LuminousQuartz`/`WetObsidian` shards, breathing expansion, counter-rotating layers, forward chase tilt, amber stun jitter). Live check: `CoralSentinel_1/2 blocks=32 visLimbs=0 badCol=0`. Shot 1 (`steps/4323/media_0.png`). |
+| Task 2 — True All-32-Block Physics Shatter Swarm (`SHATTER_BYPASS`) | **PASS** | Player placed behind `TallBypassWall` (`Z=95`). All 32 actual body cubes exploded outward with velocity (`8–14 u/s`), 3D spin & raycast wall-bounce reflection (`BURST`: `x=[-4.6..4.0] y=[21.51..27.23] maxVel=5.8`), flew around the west side edge actively pursuing the player at low-to-mid height (`SWARM`: `x=[-6.5..-2.9] y=[22.15..26.27] minAboveWater=3.25 maxVel=25.6`), and magnetically reassembled cleanly on the player's side (`REFORM`: `pos=(-9.23,23.00,92.30) x=[-10.5..-7.9] badCol=0`). Shot 2a (`steps/4357/media_0.png`), Shot 2b (`steps/4365/media_0.png`). |
+| Task 3 — Hard Anti-Ocean / Anti-Fall-Off Guard | **PASS** | Verified live against flooded `GlassTideWater` (`waterY=20.00` down to `17.77`): both `CoralSentinel_1` (`pos.Y=21.40`) and `CoralSentinel_2` (`pos.Y=21.40`) stayed strictly above `waterY + 0.8`, and ALL 32 shattered cubes stayed strictly above `waterY + 1.8` (`minAboveWater=2.15` in `BURST`, `3.25` in `SWARM`, `3.31` in `REFORM`). Zero Sentinels or cubes sank into the ocean. |
+
+---
+
+## v1.3.6 Stage 1 Creature Upgrade Scorecard — Grounded Animated Coral Sentinels + Shatter Bypass (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| `api.validate` & `output_read(warn)` | **PASS** | `26 scripts checked clean against the current Luduvo API.` Zero script errors or warnings in live playtest (only 1 manual `@console` typo). |
+| Task 1 — Strictly Grounded Locomotion (`abs(feetY - groundY) <= 0.25u`) | **PASS** | Downward `MonsterNav.SampleGroundY` raycast + gravity/stair-climb in [SentinelAI.server.luau](scripts/systems/SentinelAI.server.luau). Live proof: `CoralSentinel_1 feetY=8.00 groundY=8.00 diff=0.00`, `CoralSentinel_2 feetY=2.00 groundY=2.00 diff=0.00` (and drops cleanly onto seabed `-3.00` off ledges, never flying or climbing Dock `Z<=32`). |
+| Task 2 — Articulated Procedural Limbs & Animations | **PASS** | Non-collidable hip/shoulder-pivoted `SentinelLeftLeg`, `SentinelRightLeg`, `SentinelLeftArm`, `SentinelRightArm` (`badCol=0`) with `PATROL` stride, `CHASE` hunched sprint + pulsing coral core, and `STUNNED` high-freq twitch. Shot 1 (`steps/4267/media_0.png`). |
+| Task 3 — `SHATTER_BYPASS` 16-Mini-Cube Grounded Side-Bypass | **PASS** | Player placed behind `BypassProofWall` (`X=[-5..+5], Z=[91..93]`). `CoralSentinel_1` transitioned `PATROL -> CHASE -> SHATTER_BYPASS (BURST -> SWARM -> REFORM) -> CHASE`: started at `(0.00,11.45,96.26)` → **all `16/16` mini cubes swarmed around the west side (`x=[-7.6..-6.4]`, `y=[8.50..9.01]` over `groundY=8.00`)** → reassembled cleanly on player's side at `(-8.70,11.45,90.85)` (`diff=0.00`, `vis=0/16`, `badCol=0`). Shot 2a (`steps/4275/media_0.png`), Shot 2b (`steps/4283/media_0.png`). |
+| Task 4 — Deterministic DSP Shatter & Reform Audio | **PASS** | Added `synth_sentinel_shatter` & `synth_sentinel_reform` in [generate_audio.py](tools/generate_audio.py) (seed `42`, peak `-1.20 dBFS`), imported via `audio.import`: `sentinel_shatter.ogg` (`2449958197289549924`, `0.95s`) & `sentinel_reform.ogg` (`2449958197289549925`, `0.70s`) wired into `TideConfig.Net.SentinelSFX` in [SoundFX.client.luau](scripts/client/SoundFX.client.luau). |
+
+---
+
+## v1.3.5 Emergency Fix Scorecard — Pixel-Verified `[F]` Headlamp & Fair Stalker Chase (`2026-12-23` — VERIFIED)
+
+| Acceptance Item | Status | Evidence |
+|---|---|---|
+| Step 1A — Root-Cause Graphics Diagnosis | **PASS** | Live test in Stage 2 `CAVERN_BLACKOUT`: even `MegaProbeLight` (`Intensity = 80000`, `Range = 45`) next to built-in default material `DefaultMatProbeWall` yielded **`lum = 0.67/255`** (`MinEV=7.6`) and **`lum = 0.68/255`** (`MinEV=0.0, Fog.End=60`) — proving Intel UHD ANV Vulkan shades clustered forward local lights at `0.000` regardless of shader or `MinEV`. |
+| Step 1B — GPU-Agnostic Real-Time Headlamp Beam + Pixel Proof | **PASS** | Added `[Group("Headlamp")]` uniforms (`headlampOn/Pos/Dir/Range/Intensity`) to [vitreous_cel.slang](shaders/vitreous_cel.slang) driven every frame from live `World.Viewport:ScreenToRay(nil)` in [CavernZone.client.luau](scripts/client/CavernZone.client.luau) (relaxing blackout `Fog.End` `14 -> 44` while ON; works on Intel UHD ANV, NVIDIA, AMD & `llvmpipe`). **Pixel Proof:** `[F]` OFF (`steps/4177/media_0.png`) = **`RGB=(0.0, 0.0, 0.0), lum=0.00/255`** (`< 12/255`); final tuned `[F]` ON (`steps/4260/media_0.png`, `pwr=1.0`) = **`RGB=(114.3, 111.3, 95.2), lum=110.81/255`** (`>= 45/255`), clearly lighting ashlar bricks, mortar, stalactite & sea-moss patches. |
+| Task 2 — Far Gate-Open Spawn, `3.0s` Sim-`dt` Roar Head-Start & Balanced Speeds | **PASS** | Moved `ENRAGED_CONVERGE_POSITIONS` to **`Z=12..18`** (`52.4–58.0u` behind gate `Z=70`; `48.4–54.0u` from player at `Z=66`). Switched roar & blackout aggro telegraph timers from `os.clock()` to deterministic **simulation-`dt`** countdowns (`enragedRoarRemaining`, `aggroTelegraphRemaining`) in [Stage2Stalkers.server.luau](scripts/systems/Stage2Stalkers.server.luau). Verified: `T0 roarRem=3.00s | S1=(3993.5,16.0) d=50.4u | S2=(4000.0,12.0) d=54.0u | S3=(4006.5,18.0) d=48.4u` → `T+60ticks roarRem=2.00s | S1=(3993.5,16.0) | S2=(4000.1,12.0) | S3=(4006.4,18.0)`. Speeds: Sprint `23.2 u/s`, Final Chase `18.0 u/s`, Blackout patrol `9.0 u/s` / chase `13.8 u/s` (`1.0s` aggro telegraph). Banner updated in [Stage2Cavern.server.luau](scripts/systems/Stage2Cavern.server.luau). |
 
 ---
 

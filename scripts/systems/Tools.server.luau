@@ -579,11 +579,12 @@ function Tools.IsLanternOn(player: Entity): boolean
 end
 
 function Tools.SetToolsLocked(player: Entity, locked: boolean)
+	-- v1.3.13: During Stage 2 Final Chase, ONLY [R] Pulse is locked; [F] Headlamp stays ON/usable
+	-- without monster-light overheat so players can see down CavernEscapeCorridor!
 	toolsLockedByPlayer[player] = locked
-	if locked and lanternOnByPlayer[player] then
-		lanternOnByPlayer[player] = false
-		DiverHelmet.SetVisorLit(player, false)
-		destroyHeadlampLights(player)
+	if locked then
+		lampOverheatByPlayer[player] = nil
+		lampStressByPlayer[player] = 0
 	end
 	pushToolState(player, true)
 end
@@ -595,6 +596,11 @@ end
 -- v1.3.1 Monster Light-Overheat Penalty:
 -- Continuous exposure to a Shadow Stalker (2.0s warn flicker -> 3.5s burnout -> 9.0s forced shutoff!)
 function Tools.ReportHeadlampStalkerExposure(player: Entity, exposed: boolean, dt: number)
+	-- v1.3.13: Disable 9s monster-light overheat during Final Chase so corridor readability stays uninterrupted
+	if toolsLockedByPlayer[player] then
+		lampStressByPlayer[player] = 0
+		return
+	end
 	local oh = lampOverheatByPlayer[player] or 0
 	if oh > 0 then
 		return
@@ -667,9 +673,9 @@ function Tools.Init()
 		if not MatchFlow.CanUseGameplayInputs(player) then
 			return
 		end
-		if toolsLockedByPlayer[player] and (data.tool == "lantern" or data.tool == "pulse") then
+		if toolsLockedByPlayer[player] and data.tool == "pulse" then
 			Net.SendTo(player, TideConfig.Net.Alert, {
-				text = "POWER DEAD — SPRINT [SHIFT]!",
+				text = "PULSE DISABLED — SPRINT [SHIFT]!",
 				kind = "danger",
 			})
 			return

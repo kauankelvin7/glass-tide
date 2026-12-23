@@ -14,7 +14,19 @@ local TideConfig = require("../shared/TideConfig")
 local MonsterNav = {}
 
 local ESCAPE_ANGLES = { 45, -45, 90, -90, 135, -135 }
-local slideSideByRoot: { [Entity]: number } = {} -- +1 or -1 tangent memory while sliding past a wall/crate
+local STEER_COMMIT_SECONDS = 0.90
+local STEER_CLEAR_RESET_DIST = 3.00
+
+type SteerState = {
+	side: number, -- +1 or -1
+	commitUntil: number,
+	clearDist: number,
+}
+local steerStateByRoot: { [Entity]: SteerState } = {}
+
+function MonsterNav.ResetSteering(monsterRoot: Entity)
+	steerStateByRoot[monsterRoot] = nil
+end
 
 local function buildExcludeList(monsterRoot: Entity): { Entity }
 	local list: { Entity } = { monsterRoot }
@@ -133,34 +145,55 @@ function MonsterNav.TryMoveHorizontal(
 	local unitDesired = h.Unit
 	local exclude = buildExcludeList(monsterRoot)
 	local sweepDist = moveDist + 0.45
+	local now = os.clock()
 
 	-- 1. Direct desired direction swept check
 	local blocked, hitNorm = sweptCheck(monsterRoot, exclude, curPos, unitDesired, sweepDist, bodyRadius, lowYOffset, highYOffset, true)
 	if not blocked then
-		slideSideByRoot[monsterRoot] = nil
+		local st = steerStateByRoot[monsterRoot]
+		if st then
+			st.clearDist += moveDist
+			if st.clearDist >= STEER_CLEAR_RESET_DIST or (now >= st.commitUntil and st.clearDist >= 1.2) then
+				steerStateByRoot[monsterRoot] = nil
+			end
+		end
 		local nextPos = Vector3.new(curPos.X + unitDesired.X * moveDist, curPos.Y, curPos.Z + unitDesired.Z * moveDist)
 		return true, nextPos, unitDesired
 	end
 
-	-- 2. HARD VETO: NEVER apply unitDesired! Try wall-slide tangent with persistent side memory
-	--    (so monsters glide decisively around wall/crate edges instead of oscillating at the center!)
+	-- 2. HARD VETO: NEVER apply unitDesired! Try wall-slide tangent with committed steering hysteresis
+	--    (commit to ±1 for at least 0.9s or until forward path is clear for 3.0u+, eliminating ping-pong!)
 	if hitNorm then
 		local hn = Vector3.new(hitNorm.X, 0, hitNorm.Z)
 		if hn.Magnitude > 0.05 then
 			local unitN = hn.Unit
-			local side = slideSideByRoot[monsterRoot]
-			if side == nil then
-				-- Pick the tangent closest to desiredDir, or +1 if head-on
+			local st = steerStateByRoot[monsterRoot]
+			if st == nil then
 				local tPos = Vector3.new(-unitN.Z, 0, unitN.X)
 				local dotPos = tPos.X * unitDesired.X + tPos.Z * unitDesired.Z
-				side = if dotPos >= 0 then 1 else -1
-				slideSideByRoot[monsterRoot] = side
+				local initSide = if dotPos >= 0 then 1 else -1
+				st = { side = initSide, commitUntil = now + STEER_COMMIT_SECONDS, clearDist = 0 }
+				steerStateByRoot[monsterRoot] = st
+			else
+				st.clearDist = 0
+				-- Keep committed side while timer active; only allow re-evaluating once commit window elapsed
+				if now >= st.commitUntil then
+					local tPos = Vector3.new(-unitN.Z, 0, unitN.X)
+					local dotPos = tPos.X * unitDesired.X + tPos.Z * unitDesired.Z
+					if math.abs(dotPos) > 0.25 then
+						st.side = if dotPos >= 0 then 1 else -1
+					end
+					st.commitUntil = now + STEER_COMMIT_SECONDS
+				end
 			end
-			for _, trySide in { side :: number, -(side :: number) } do
+			for _, trySide in { st.side, -st.side } do
 				local sUnit = Vector3.new(-unitN.Z * trySide, 0, unitN.X * trySide)
 				local sBlocked = sweptCheck(monsterRoot, exclude, curPos, sUnit, sweepDist, bodyRadius, lowYOffset, highYOffset, true)
 				if not sBlocked then
-					slideSideByRoot[monsterRoot] = trySide
+					if trySide ~= st.side then
+						st.side = trySide
+						st.commitUntil = now + STEER_COMMIT_SECONDS
+					end
 					local nextPos = Vector3.new(curPos.X + sUnit.X * moveDist, curPos.Y, curPos.Z + sUnit.Z * moveDist)
 					return true, nextPos, sUnit
 				end
@@ -202,6 +235,127 @@ function MonsterNav.TryMoveVertical(
 		end
 	end
 	return curPos.Y + stepY
+end
+
+function MonsterNav.IsIgnoredEntity(ent: Entity?, monsterRoot: Entity): boolean
+	return isIgnoredHitEntity(ent, monsterRoot)
+end
+
+-- Exposes direct swept wall check so Coral Sentinel can detect blocking walls for SHATTER_BYPASS
+-- and probe clear left/right side edges without duplicating physics filter rules.
+function MonsterNav.IsBlockedHorizontal(
+	monsterRoot: Entity,
+	curPos: Vector3,
+	dir: Vector3,
+	dist: number,
+	bodyRadius: number,
+	lowYOffset: number,
+	highYOffset: number
+): (boolean, Vector3?)
+	local h = Vector3.new(dir.X, 0, dir.Z)
+	if h.Magnitude < 0.01 or dist <= 0.001 then
+		return false, nil
+	end
+	local exclude = buildExcludeList(monsterRoot)
+	local blocked, norm = sweptCheck(monsterRoot, exclude, curPos, h.Unit, dist, bodyRadius, lowYOffset, highYOffset, true)
+	return blocked, norm
+end
+
+-- Downward solid ground check ignoring water, players, relics, triggers, and monster parts
+function MonsterNav.SampleGroundY(
+	monsterRoot: Entity,
+	x: number,
+	refY: number,
+	z: number,
+	maxStepUp: number?,
+	maxDrop: number?
+): number?
+	local up = maxStepUp or 2.8
+	local drop = maxDrop or 20.0
+	local origin = Vector3.new(x, refY + up + 1.5, z)
+	local totalDist = up + 1.5 + drop
+	local exclude = buildExcludeList(monsterRoot)
+	local hits = Physics.RaycastAll(origin, Vector3.new(0, -1, 0), totalDist, { Exclude = exclude })
+	local bestY: number? = nil
+	for _, h in hits do
+		if h.Entity and h.Position and h.Normal and not isIgnoredHitEntity(h.Entity, monsterRoot) then
+			if h.Normal.Y >= 0.55 and h.Position.Y <= refY + up then
+				if bestY == nil or h.Position.Y > bestY then
+					bestY = h.Position.Y
+				end
+			end
+		end
+	end
+	return bestY
+end
+
+-- v1.3.9.1 Stair / Step-Up Recognition:
+-- Distinguishes walkable staircases, ramp trim risers, and gentle slopes from solid walls.
+-- Returns (isWalkableStep: boolean, landingY: number?).
+function MonsterNav.CheckStairStep(
+	monsterRoot: Entity,
+	curPos: Vector3,
+	curGroundY: number,
+	dir: Vector3,
+	moveDist: number,
+	bodyRadius: number,
+	waterY: number,
+	maxDockY: number
+): (boolean, number?)
+	local h = Vector3.new(dir.X, 0, dir.Z)
+	if h.Magnitude < 0.01 then
+		return false, nil
+	end
+	local unitDir = h.Unit
+	local exclude = buildExcludeList(monsterRoot)
+	local probeDist = math.max(moveDist + bodyRadius * 0.60, 1.35)
+
+	-- 1. Check upper clearance at BOTH Y + 2.4 AND Y + 3.2 (fits cleanly under ChimneyExitRamp!)
+	--    Ignore downward-facing overhead undersides (nY < -0.5) and degenerate overlap normals (mag < 0.1)
+	--    so low overhead bridges never falsely register as blocking front walls!
+	local upperHeights = { curGroundY + 2.4, curGroundY + 3.2 }
+	for _, uy in upperHeights do
+		local uOrigin = Vector3.new(curPos.X, uy, curPos.Z)
+		local uHits = Physics.SpherecastAll(uOrigin, 0.30, unitDir, probeDist, { Exclude = exclude })
+		for _, uh in uHits do
+			if uh.Entity and uh.Normal and not isIgnoredHitEntity(uh.Entity, monsterRoot) then
+				local nMag = uh.Normal.Magnitude
+				if nMag > 0.10 and math.abs(uh.Normal.Y) < 0.72 and uh.Normal.Y > -0.50 then
+					local dot = (uh.Normal.X * unitDir.X + uh.Normal.Z * unitDir.Z) / nMag
+					if uh.Distance > 0.02 or dot < -0.05 then
+						-- Real vertical front wall blocking upper torso/head (NOT a stair step!)
+						return false, nil
+					end
+				end
+			end
+		end
+	end
+
+	-- 2. Cast straight down from (nextX, curGroundY + 2.5, nextZ) to measure actual landingY!
+	local stepAdvance = math.max(moveDist + 0.55, 1.15)
+	local nextX = curPos.X + unitDir.X * stepAdvance
+	local nextZ = curPos.Z + unitDir.Z * stepAdvance
+	local downOrigin = Vector3.new(nextX, curGroundY + 2.5, nextZ)
+	local downHits = Physics.RaycastAll(downOrigin, Vector3.new(0, -1, 0), 6.0, { Exclude = exclude })
+	local landingY: number? = nil
+	for _, dh in downHits do
+		if dh.Entity and dh.Position and dh.Normal and not isIgnoredHitEntity(dh.Entity, monsterRoot) then
+			if dh.Normal.Y >= 0.55 and dh.Position.Y <= curGroundY + 2.05 then
+				if landingY == nil or dh.Position.Y > landingY then
+					landingY = dh.Position.Y
+				end
+			end
+		end
+	end
+
+	if landingY == nil then
+		return false, nil
+	end
+	local stepHeight = landingY - curGroundY
+	if stepHeight <= 2.0 and landingY >= waterY + 0.8 and landingY < maxDockY then
+		return true, landingY
+	end
+	return false, nil
 end
 
 return MonsterNav

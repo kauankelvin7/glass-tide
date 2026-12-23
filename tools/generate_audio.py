@@ -1019,6 +1019,383 @@ def synth_pulse_reflect_glitch(rng: random.Random) -> list[float]:
     return normalize_peak(out, -1.2)
 
 
+def synth_sentinel_shatter(rng: random.Random) -> list[float]:
+    """Sharp glassy coral-stone shatter burst + cascading mini-cube clatter (0.95s)."""
+    dur = 0.95
+    n = int(SAMPLE_RATE * dur)
+    out = [0.0] * n
+    lp = 0.0
+    # 16 mini-cube clatter ping times
+    pings = [0.06 + rng.uniform(0.0, 0.52) for _ in range(16)]
+    ping_freqs = [rng.uniform(1400.0, 4200.0) for _ in range(16)]
+    ping_amps = [rng.uniform(0.28, 0.65) for _ in range(16)]
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        # Initial crisp glass/stone crack
+        crack_env = math.exp(-t * 28.0) * min(1.0, t / 0.002)
+        noise = rng.uniform(-1.0, 1.0)
+        lp = lp * 0.78 + noise * 0.22
+        hp = noise - lp
+        crack = (hp * 1.25 + math.sin(2.0 * math.pi * 2450.0 * t) * 0.45 + math.sin(2.0 * math.pi * 165.0 * t) * 0.6) * crack_env
+
+        # Cascading coral-obsidian mini-cube skitter/clinks
+        clatter = 0.0
+        for pt, pf, pa in zip(pings, ping_freqs, ping_amps):
+            dt = t - pt
+            if 0.0 <= dt < 0.09:
+                pe = math.exp(-dt * 52.0) * min(1.0, dt / 0.0012)
+                clatter += (math.sin(2.0 * math.pi * pf * dt) + 0.35 * math.sin(2.0 * math.pi * pf * 1.71 * dt)) * pe * pa * 0.28
+
+        fade = min(1.0, (dur - t) / 0.06)
+        out[i] = soft_clip((crack * 0.95 + clatter) * 1.1, 1.8) * fade
+    return normalize_peak(out, -1.2)
+
+
+def synth_sentinel_reform(rng: random.Random) -> list[float]:
+    """Reverse-like magnetic crystalline pull rising into metallic-stone snap-lock (0.70s)."""
+    dur = 0.70
+    n = int(SAMPLE_RATE * dur)
+    out = [0.0] * n
+    ph = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        # Rising magnetic crystalline suction (0.0 -> 0.42s)
+        pull = 0.0
+        if t < 0.44:
+            u = t / 0.44
+            env = (u * u) * (1.0 if u < 0.96 else (1.0 - u) / 0.04)
+            freq = 160.0 + 1320.0 * (u * u)
+            ph += 2.0 * math.pi * freq / SAMPLE_RATE
+            shimmer = (
+                math.sin(ph) * 0.55
+                + math.sin(ph * 1.5) * 0.30
+                + math.sin(2.0 * math.pi * 880.0 * t + 3.0 * u) * 0.22
+                + rng.uniform(-1.0, 1.0) * 0.18 * u
+            )
+            pull = shimmer * env * 0.85
+
+        # Heavy metallic-stone lock-in snap (0.41s -> 0.70s)
+        snap = 0.0
+        if t >= 0.41:
+            dt = t - 0.41
+            s_env = math.exp(-dt * 16.0) * min(1.0, dt / 0.002)
+            thud = math.sin(2.0 * math.pi * (145.0 * math.exp(-dt * 9.0) + 52.0) * dt) * 0.95
+            chime = (
+                math.sin(2.0 * math.pi * 784.0 * dt) * 0.38
+                + math.sin(2.0 * math.pi * 1175.0 * dt) * 0.26
+            ) * math.exp(-dt * 11.0)
+            snap = (thud + chime) * s_env
+
+        fade = min(1.0, (dur - t) / 0.05)
+        out[i] = soft_clip((pull + snap) * 1.15, 2.0) * fade
+    return normalize_peak(out, -1.2)
+
+
+def _square(phase: float, duty: float = 0.5) -> float:
+    return 1.0 if (phase % 1.0) < duty else -1.0
+
+
+def _triangle(phase: float) -> float:
+    t = phase % 1.0
+    return 4.0 * t - 1.0 if t < 0.5 else 3.0 - 4.0 * t
+
+
+def synth_arcade_hover(rng: random.Random) -> list[float]:
+    """Snappy 8-bit square-wave cursor blip (880 Hz -> 1175 Hz, 45ms)."""
+    dur = 0.045
+    n = int(SAMPLE_RATE * dur)
+    out = [0.0] * n
+    ph = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        freq = 880.0 if t < 0.020 else 1175.0
+        ph += freq / SAMPLE_RATE
+        env = min(1.0, t / 0.002) * min(1.0, (dur - t) / 0.008)
+        out[i] = _square(ph, 0.25) * env * 0.72 + _triangle(ph * 0.5) * env * 0.22
+    return normalize_peak(out, -1.5)
+
+
+def synth_arcade_click(rng: random.Random) -> list[float]:
+    """Tactile arcade microswitch click + bright 3-note chiptune chirp (523 -> 784 -> 1046 Hz, 95ms)."""
+    dur = 0.095
+    n = int(SAMPLE_RATE * dur)
+    out = [0.0] * n
+    ph = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        click = rng.uniform(-1.0, 1.0) * math.exp(-t * 320.0) * 0.65 if t < 0.012 else 0.0
+        if t < 0.028:
+            freq = 523.25
+        elif t < 0.058:
+            freq = 783.99
+        else:
+            freq = 1046.50
+        ph += freq / SAMPLE_RATE
+        env = min(1.0, t / 0.002) * min(1.0, (dur - t) / 0.014)
+        out[i] = click + (_square(ph, 0.5) * 0.62 + _triangle(ph) * 0.28) * env
+    return normalize_peak(out, -1.2)
+
+
+def synth_arcade_start(rng: random.Random) -> list[float]:
+    """Iconic retro 'COIN INSERTED + GAME START!' chiptune fanfare (~0.65s)."""
+    dur = 0.65
+    n = int(SAMPLE_RATE * dur)
+    out = [0.0] * n
+    ph_lead = 0.0
+    ph_bass = 0.0
+    # 0.00-0.08: B5 (988Hz), 0.08-0.23: E6 (1319Hz) coin chime; 0.24-0.65: ascending C5-E5-G5-C6 fanfare
+    notes = [
+        (0.00, 0.075, 987.77, 0.25, 0.0),
+        (0.075, 0.225, 1318.51, 0.25, 0.0),
+        (0.24, 0.315, 523.25, 0.50, 130.81),
+        (0.315, 0.39, 659.25, 0.50, 164.81),
+        (0.39, 0.465, 783.99, 0.50, 196.00),
+        (0.465, 0.645, 1046.50, 0.50, 261.63),
+    ]
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        val = 0.0
+        for st, en, freq, duty, bfreq in notes:
+            if st <= t < en:
+                lt = t - st
+                ld = en - st
+                env = min(1.0, lt / 0.003) * math.exp(-lt * (4.2 if ld > 0.12 else 6.0))
+                if en >= 0.64:
+                    env *= min(1.0, (en - t) / 0.05)
+                ph_lead += freq / SAMPLE_RATE
+                val += _square(ph_lead, duty) * 0.58 * env
+                if bfreq > 0.0:
+                    ph_bass += bfreq / SAMPLE_RATE
+                    val += _triangle(ph_bass) * 0.48 * env
+                break
+        if t < 0.006:
+            val += rng.uniform(-1.0, 1.0) * math.exp(-t * 500.0) * 0.35
+        out[i] = val
+    return normalize_peak(out, -1.2)
+
+
+def synth_arcade_back() -> list[float]:
+    """Short descending retro blip (660 Hz -> 440 Hz, 60ms)."""
+    dur = 0.060
+    n = int(SAMPLE_RATE * dur)
+    out = [0.0] * n
+    ph = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        freq = 659.25 if t < 0.028 else 440.0
+        ph += freq / SAMPLE_RATE
+        env = min(1.0, t / 0.002) * min(1.0, (dur - t) / 0.012)
+        out[i] = _square(ph, 0.35) * 0.68 * env + _triangle(ph) * 0.20 * env
+    return normalize_peak(out, -1.5)
+
+
+def synth_arcade_poweron(rng: random.Random) -> list[float]:
+    """Classic 'just turned on the arcade machine' CRT power-on sound (~1.25s):
+    mechanical toggle clunk + degauss coil hum + high-voltage tube whine + ROM boot blip."""
+    dur = 1.25
+    n = int(SAMPLE_RATE * dur)
+    out = [0.0] * n
+    ph_whine = 0.0
+    ph_degauss = 0.0
+    ph_blip = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        val = 0.0
+        # 1. Heavy mechanical arcade cabinet power switch clunk (0.00 -> 0.09s)
+        if t < 0.09:
+            clunk = math.sin(2.0 * math.pi * (140.0 * math.exp(-t * 28.0) + 52.0) * t) * math.exp(-t * 36.0)
+            snap = rng.uniform(-1.0, 1.0) * math.exp(-t * 140.0) * 0.9
+            val += (clunk * 0.95 + snap * 0.55)
+        # 2. Iconic CRT degauss coil 'BWOOOM' hum/wobble (0.05 -> 0.65s)
+        if 0.05 <= t < 0.72:
+            lt = t - 0.05
+            deg_f = 58.0 + 36.0 * math.exp(-lt * 5.2) * math.sin(2.0 * math.pi * 11.0 * lt)
+            ph_degauss += 2.0 * math.pi * deg_f / SAMPLE_RATE
+            deg_env = min(1.0, lt / 0.025) * math.exp(-lt * 3.8)
+            val += (math.sin(ph_degauss) * 0.75 + math.sin(ph_degauss * 2.0) * 0.35 + math.sin(ph_degauss * 3.0) * 0.14) * deg_env * 0.72
+        # 3. High-voltage CRT flyback tube charge-up whine (0.18 -> 1.05s)
+        if 0.18 <= t < 1.10:
+            lt = t - 0.18
+            u = min(1.0, lt / 0.85)
+            whine_f = 1350.0 + 5400.0 * (u ** 0.62)
+            ph_whine += 2.0 * math.pi * whine_f / SAMPLE_RATE
+            w_env = min(1.0, lt / 0.08) * math.exp(-max(0.0, lt - 0.45) * 3.2)
+            static = rng.uniform(-1.0, 1.0) * 0.06 * math.exp(-lt * 2.4)
+            val += (math.sin(ph_whine) * 0.16 + static) * w_env
+        # 4. Crisp arcade ROM boot 'OK' double-chime (0.82 -> 1.22s: G5 -> C6)
+        if 0.82 <= t < 1.22:
+            lt = t - 0.82
+            bf = 783.99 if lt < 0.09 else 1046.50
+            b_lt = lt if lt < 0.09 else (lt - 0.09)
+            ph_blip += bf / SAMPLE_RATE
+            b_env = min(1.0, b_lt / 0.004) * math.exp(-b_lt * (10.0 if lt < 0.09 else 6.5))
+            val += (_square(ph_blip, 0.25) * 0.48 + _triangle(ph_blip * 0.5) * 0.28) * b_env
+        fade = min(1.0, (dur - t) / 0.05)
+        out[i] = soft_clip(val * fade, 1.65)
+    return normalize_peak(out, -1.2)
+
+
+def synth_gameover_sad(rng: random.Random) -> list[float]:
+    """Melancholic slow minor-key piano/music-box Game Over loop (Am -> F -> Dm -> E7, ~15.2s)."""
+    dur = 15.2
+    n = int(SAMPLE_RATE * dur)
+    out = [0.0] * n
+    # Chords: Am (0-3.8s), F (3.8-7.6s), Dm (7.6-11.4s), E7 (11.4-15.2s)
+    chords = [
+        (0.0,  [220.00, 261.63, 329.63]), # Am
+        (3.8,  [174.61, 220.00, 261.63]), # F
+        (7.6,  [146.83, 220.00, 293.66]), # Dm
+        (11.4, [164.81, 207.65, 246.94, 293.66]), # E7
+    ]
+    # Sparse descending music-box / piano notes
+    melody = [
+        (0.30, 523.25), (1.25, 493.88), (2.20, 440.00), (3.10, 329.63),
+        (4.10, 440.00), (5.05, 392.00), (6.00, 349.23), (6.95, 261.63),
+        (7.90, 349.23), (8.85, 329.63), (9.80, 293.66), (10.75, 220.00),
+        (11.70, 329.63), (12.60, 293.66), (13.45, 246.94), (14.20, 207.65),
+    ]
+    # Soft warm pad chords
+    for st, freqs in chords:
+        i0 = int(st * SAMPLE_RATE)
+        i1 = min(n, int((st + 4.3) * SAMPLE_RATE))
+        for i in range(i0, i1):
+            lt = (i - i0) / SAMPLE_RATE
+            env = min(1.0, lt / 0.85) * math.exp(-max(0.0, lt - 2.6) * 1.15)
+            s = 0.0
+            for f in freqs:
+                s += math.sin(2.0 * math.pi * f * lt) * 0.14
+                s += math.sin(2.0 * math.pi * (f * 0.5) * lt) * 0.09
+                s += math.sin(2.0 * math.pi * (f * 1.003) * lt) * 0.05
+            out[i] += s * env
+    # Delicate piano/music-box melody
+    for st, f in melody:
+        i0 = int(st * SAMPLE_RATE)
+        i1 = min(n, int((st + 2.8) * SAMPLE_RATE))
+        for i in range(i0, i1):
+            lt = (i - i0) / SAMPLE_RATE
+            atk = min(1.0, lt / 0.012)
+            env = atk * math.exp(-lt * 1.45)
+            tone = (
+                math.sin(2.0 * math.pi * f * lt) * 0.62
+                + math.sin(2.0 * math.pi * f * 2.0 * lt) * 0.24 * math.exp(-lt * 2.4)
+                + math.sin(2.0 * math.pi * f * 3.0 * lt) * 0.08 * math.exp(-lt * 4.5)
+            )
+            out[i] += tone * env * 0.42
+    # Gentle hall reverb (multi-tap feedback delay) + seamless fade boundaries
+    reverb = out[:]
+    for delay_ms, gain in [(180, 0.28), (340, 0.20), (590, 0.14), (860, 0.09)]:
+        d = int(SAMPLE_RATE * delay_ms / 1000.0)
+        for i in range(d, n):
+            reverb[i] += out[i - d] * gain
+    # Tiny subtle vinyl/air hush (fixed seed)
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        edge = min(1.0, t / 0.35, (dur - t) / 0.55)
+        reverb[i] = soft_clip((reverb[i] + rng.uniform(-1.0, 1.0) * 0.004) * edge, 1.25)
+    return normalize_peak(reverb, -1.5)
+
+
+def synth_sentinel_throw(rng: random.Random) -> list[float]:
+    """Crystalline-electric charge-up zip + energetic hurl whoosh (0.55s)."""
+    dur = 0.55
+    n = int(SAMPLE_RATE * dur)
+    out = [0.0] * n
+    ph = 0.0
+    lp = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        if t < 0.32:
+            u = t / 0.32
+            freq = 320.0 + 1850.0 * (u * u)
+            ph += 2.0 * math.pi * freq / SAMPLE_RATE
+            env = min(1.0, t / 0.01) * (0.4 + 0.6 * u)
+            tone = (math.sin(ph) * 0.65 + _square(ph / (2.0 * math.pi), 0.3) * 0.25) * env
+            out[i] = tone * 0.85
+        else:
+            dt = t - 0.32
+            noise = rng.uniform(-1.0, 1.0)
+            lp = lp * 0.72 + noise * 0.28
+            whoosh = (lp * 1.1 + math.sin(2.0 * math.pi * (1400.0 * math.exp(-dt * 9.0) + 180.0) * dt) * 0.55) * math.exp(-dt * 8.5)
+            out[i] = whoosh
+    return normalize_peak(out, -1.2)
+
+
+def synth_sentinel_shock_hit(rng: random.Random) -> list[float]:
+    """Crisp non-lethal electric arc snap + buzzing zap decay (0.65s)."""
+    dur = 0.65
+    n = int(SAMPLE_RATE * dur)
+    out = [0.0] * n
+    ph = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        snap = rng.uniform(-1.0, 1.0) * math.exp(-t * 36.0) * 1.2
+        freq = 120.0 + 480.0 * math.exp(-t * 6.5) + 90.0 * math.sin(2.0 * math.pi * 42.0 * t)
+        ph += freq / SAMPLE_RATE
+        buzz = (_square(ph, 0.25) * 0.58 + rng.uniform(-1.0, 1.0) * 0.42) * math.exp(-t * 4.8)
+        fade = min(1.0, (dur - t) / 0.05)
+        out[i] = soft_clip((snap + buzz * 0.85) * 1.15, 2.2) * fade
+    return normalize_peak(out, -1.2)
+
+
+def synth_player_spawn_retro(rng: random.Random) -> list[float]:
+    """Classic NES/arcade 8-bit materialization warp-in sweep (220->660->1100->1320 Hz)
+    with fast shimmer vibrato and bright chiptune lock-in chime (~0.85s)."""
+    dur = 0.85
+    n = int(SAMPLE_RATE * dur)
+    out = [0.0] * n
+    ph_lead = 0.0
+    ph_sub = 0.0
+    ph_chime = 0.0
+
+    # Stepped ascending warp beam segments (0.00s -> 0.58s)
+    segments = [
+        (0.00, 0.145, 220.0, 440.0, 0.25),
+        (0.145, 0.29, 440.0, 660.0, 0.25),
+        (0.29, 0.435, 660.0, 1100.0, 0.50),
+        (0.435, 0.58, 1100.0, 1320.0, 0.50),
+    ]
+
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        val = 0.0
+        if t < 0.58:
+            for st, en, f0, f1, duty in segments:
+                if st <= t < en:
+                    u = (t - st) / (en - st)
+                    base_f = f0 + (f1 - f0) * (u ** 0.85)
+                    # Fast retro shimmer vibrato (~26 Hz)
+                    vib = 1.0 + 0.045 * math.sin(2.0 * math.pi * 26.0 * t)
+                    freq = base_f * vib
+                    ph_lead += freq / SAMPLE_RATE
+                    ph_sub += (base_f * 0.5) / SAMPLE_RATE
+                    # Retro stutter shimmer envelope
+                    atk = min(1.0, t / 0.012)
+                    shimmer = 0.82 + 0.18 * _square(t * 28.0, 0.5)
+                    val = (_square(ph_lead, duty) * 0.58 + _triangle(ph_sub) * 0.34) * atk * shimmer
+                    break
+            # Subtle 8-bit beam sparkle noise
+            if t > 0.04:
+                val += rng.uniform(-1.0, 1.0) * 0.07 * (t / 0.58)
+        else:
+            # Crisp bright chiptune lock-in chime (0.58s -> 0.85s: C6 + E6 + G6 arpeggiated sparkle)
+            lt = t - 0.58
+            ch_env = min(1.0, lt / 0.004) * math.exp(-lt * 8.5)
+            if lt < 0.055:
+                cf = 1046.50  # C6
+            elif lt < 0.11:
+                cf = 1318.51  # E6
+            else:
+                cf = 1567.98  # G6
+            ph_chime += cf / SAMPLE_RATE
+            ph_sub += 523.25 / SAMPLE_RATE
+            val = (_square(ph_chime, 0.25) * 0.62 + _triangle(ph_sub) * 0.40) * ch_env
+            val += math.sin(2.0 * math.pi * cf * 2.0 * lt) * 0.16 * math.exp(-lt * 14.0)
+
+        fade = min(1.0, (dur - t) / 0.04)
+        out[i] = soft_clip(val * fade, 1.6)
+    return normalize_peak(out, -1.2)
+
+
 def main() -> None:
     rng = random.Random(42)
 
@@ -1043,6 +1420,17 @@ def main() -> None:
         "sentinel_alert": alert,
         "sentinel_hit": alert,
         "sentinel_stun": synth_sentinel_stun(),
+        "sentinel_shatter": synth_sentinel_shatter(rng),
+        "sentinel_reform": synth_sentinel_reform(rng),
+        "arcade_hover": synth_arcade_hover(rng),
+        "arcade_click": synth_arcade_click(rng),
+        "arcade_start": synth_arcade_start(rng),
+        "arcade_back": synth_arcade_back(),
+        "arcade_poweron": synth_arcade_poweron(rng),
+        "gameover_sad": synth_gameover_sad(rng),
+        "sentinel_throw": synth_sentinel_throw(rng),
+        "sentinel_shock_hit": synth_sentinel_shock_hit(rng),
+        "player_spawn_retro": synth_player_spawn_retro(rng),
         "ui_click": synth_ui_click(),
         "upgrade_buy": synth_upgrade_buy(),
         "tide_alarm": synth_tide_alarm(),

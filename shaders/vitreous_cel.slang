@@ -71,6 +71,11 @@ struct VitreousCel : IMaterial, IOutline
     [Group("Detail")] [Range(0, 1)] float detailStrength = 0.55;
     [Color] [Group("Outline")] float3 inkColor = float3(0.031, 0.067, 0.086);
     [Group("Outline")] [Range(0, 12)] float inkWeight = 1.1;
+    [Group("Headlamp")] [Range(0, 1)] float headlampOn = 0.0;
+    [Group("Headlamp")] float3 headlampPos = float3(0.0, 0.0, 0.0);
+    [Group("Headlamp")] float3 headlampDir = float3(0.0, 0.0, -1.0);
+    [Group("Headlamp")] [Range(1, 120)] float headlampRange = 46.0;
+    [Group("Headlamp")] [Range(0, 100)] float headlampIntensity = 1.0;
 
     Surface surface(SurfaceInput i)
     {
@@ -177,12 +182,36 @@ struct VitreousCel : IMaterial, IOutline
         float rim = pow(1.0 - saturate(dot(i.normal, i.toCamera)), rimSharpness);
         float rimMask = saturate(i.sun.visibility);
 
+        float3 lampEmit = float3(0.0, 0.0, 0.0);
+        if (headlampOn > 0.5)
+        {
+            float3 toLamp = headlampPos - i.position;
+            float dist = length(toLamp);
+            float3 L = toLamp / max(dist, 0.0001);
+            float ndlLamp = saturate(dot(i.normal, L)) * 0.72 + 0.28;
+            float dirLen = max(length(headlampDir), 0.0001);
+            float coneCos = dot(headlampDir / dirLen, -L);
+            float cone = smoothstep(0.55, 0.90, coneCos);
+            float spotFade = saturate(1.0 - dist / max(headlampRange, 1.0));
+            float spot = cone * (spotFade * spotFade * 0.85 + spotFade * 0.15);
+            float fillFade = saturate(1.0 - dist / 24.0);
+            float fill = (fillFade * fillFade) * 0.50;
+            // Preserve ashlar mortar/grain detail while lifting near-black obsidian albedo under the headlamp beam
+            float detailLuma = max(dot(albedo, float3(0.299, 0.587, 0.114)), 0.02);
+            float3 lampTint = albedo / detailLuma;
+            float3 rockDetail = clamp(lampTint * 0.36, float3(0.16, 0.18, 0.20), float3(0.75, 0.78, 0.82));
+            float3 lampAlbedo = lerp(albedo, rockDetail, 0.80);
+            // Calibrated warm diving headlamp energy against MinEV=7.6 blackout auto-exposure
+            float beamEnergy = headlampIntensity * 1.45 * (spot * 1.85 + fill * 0.80) * ndlLamp * headlampOn;
+            lampEmit = lampAlbedo * float3(1.0, 0.85, 0.56) * beamEnergy;
+        }
+
         Surface s = Surface(i);
         s.baseColor = albedo * lerp(shadeColor, float3(1.0, 1.0, 1.0), level);
         s.roughness = rough;
         s.metallic = metal;
         float3 baseEmit = (archetype < 3.5) ? (albedo * emissiveStrength) : extraEmit;
-        s.emission = rimColor * (rim * rimStrength * rimMask) + baseEmit;
+        s.emission = rimColor * (rim * rimStrength * rimMask) + baseEmit + lampEmit;
         s.lit = true;
         return s;
     }
