@@ -121,3 +121,42 @@ Verified against `luduvo.d.luau`, `luduvo.client.d.luau`, Luduvo engine shaders 
 2. In Luduvo, an `Anchored = true` part does **not** follow dynamic parent physics motion (gravity fall, walking, jumping) and stays stranded in world space on both server (`Y = 31.98`, `3.99u` above hand) and client (`Z = -9.43`, `10.47u` behind hand at spawn!).
 3. By contrast, `LanternSpotLight` and `LanternFillLight` (parented to `av` with **no `Anchored`**) stayed locked at `d(spot, av) = 1.25` on both server and client.
 4. **M1 Fix Strategy:** Remove `Anchored = true` (and `Collider`) from lantern child parts when parenting to `Right Arm` (and test across walk/run/jump on both server and client), OR drive the lantern root transform every frame in `Update(dt)` from `Right Arm` / `Avatar` (fallback).
+
+---
+
+## 10. Image Assets, `UIImage`, `UIImageScale` & Pixel-Art Rendering (v1.0.1 Step 0 Audit)
+
+- **`UIImage` (`luduvo.client.d.luau:1312–1323`):**
+  - `UIImage = { Asset: string, Color: Color, Rotation: number, Opacity: number }`
+- **`UIImageScale` (`luduvo.client.d.luau:37–38, 1833–1837`):**
+  - `ResampleMode: "Default" | "Pixelated"` — **native nearest-neighbor pixel-art filtering IS supported!**
+  - `ScaleType: "Stretch" | "Slice" | "Tile" | "Fit" | "Crop"`
+  - `RectOffset: Vector2`, `RectSize: Vector2` (sprite sheet slicing supported).
+- **Texture / `.png` Import via MCP:**
+  - `command_run.json` exposes `audio.import <relpath>` for `.ogg` files ONLY; **`file.import` / `image.import` / `texture.import` are NOT exposed in MCP `command_run`.**
+  - Although `LuduvoEditor` internally contains `file.import <path> [<dest>]`, scripts running on the client have a **zero-import native texture API**:
+    - **`DynamicImage.new(size: Vector2)` (`luduvo.client.d.luau:237–250, 4097–4099`)**: creates a client-only runtime RGBA texture exposing `.Asset: string?`, `:SetPixel(pos, color)`, `:FillRect(pos, size, color, opts)`, `:Blit(src, opts)`, `:WritePixels(buf, region?)`.
+  - **v1.0.1 Strategy:** `tools/generate_pixel_icons.py` is the single deterministic source of truth (zero AI art). It writes BOTH:
+    1. `assets/icons/*.png` (`8×` `NEAREST`-upscaled transparent PNGs, `128×128` / `192×192`, ready for manual `file.import` if desired).
+    2. `scripts/client/PixelIcons.client.luau` (exact pixel grids + palette rendered directly into `DynamicImage` textures with `UIImageScale = { ResampleMode = "Pixelated", ScaleType = "Fit" }` — zero CDN dependency, razor-sharp pixels in Studio, `luduvo-run`, and exported builds).
+- **`Color.fromRGB(r, g, b, a)` Alpha Scale (v1.0.1 bugfix):**
+  - `a` in `Color.fromRGB(r, g, b, a)` is **`0..255`**, NOT `0..1`! Verified via `DynamicImage:ReadPixels()`: `Color.fromRGB(255,0,0,1)` stores alpha byte `1` (`0.004`, effectively invisible), whereas `Color.fromRGB(255,0,0,255)` stores `255` (`1.000`). Use `Color.new(r, g, b, 1)` for normalized `0..1` colors.
+
+---
+
+## 11. Character `LimbPose`, `PoseWeight` & EV100 Light Falloff (v1.0.2 Step 0 Audit)
+
+- **Native Character Rig (`player.Avatar`):**
+  - `CharacterAnimation = true`, `Animator = true` (built-in clips: `idle`, `walk`, `jump`, `tread`, `swim`, `sit`, `climb`, `hang`), `FloorInfo.OnGround: boolean`, `CharacterMoveIntent.VelocityY: number`.
+  - 6 body-part children: `Head`, `Torso`, `Left Arm`, `Right Arm`, `Left Leg`, `Right Leg`.
+- **`LimbPose` & `PoseWeight` (`luduvo.d.luau:1384–1395`):**
+  - `Rotation.fromEuler(Vector3.new(pitchDeg, yawDeg, rollDeg))`: **positive pitch swings a limb forward** (`90°` = straight ahead).
+  - **Live client vs server proof (`steps/1973`, `steps/1979`, `steps/1987`):**
+    - `client:Override(Component.LimbPose, ...)` raises `'LimbPose' is not a presentation target`.
+    - `client:Add(Component.LimbPose)` + `client.LimbPose = ...` succeeded silently in Lua but did **NOT** render on screen (`Left Arm` and `Left Leg` remained hanging straight down).
+    - **Server** `limb:Add(Component.LimbPose)` + `av:Add(Component.PoseWeight)` (`Weight = 1.0`) **rendered visibly on screen** (`Right Arm` raised forward) and replicates automatically to all 1–4 co-op players!
+  - **v1.0.2 Strategy:** `scripts/autorun/CharacterAnim.server.luau` drives all 6 limbs smoothly every tick in `Update(dt)` using exponential blending, combining `IDLE` / `WALK` / `JUMP` / `FALL` with **Glass Carry** and **D9 Lantern+Carry** poses.
+- **EV100 Point & Spot Light Falloff (`shaders/src/ldv/world.slang:764–771`):**
+  - `attenuation = saturate(1 - dist / range)^2 * min(1 / dist^2, 1)`
+  - `pointRadiance = color * intensity * kAuthoredUnitScale * attenuation * localShadow`
+  - Under `MinEV = 1.5, MaxEV = 14.0`, the old `PointLight (Intensity = 36, Range = 16)` dropped to `0.39` radiance at `6u` and `0.05` at `10u` (nearly pitch black). Raising `PointLight` to `Intensity = 200` at `Range = 22/26/30/34` centered at `LanternCore` (`ShadowOff = true`, `LightShadowOff = true`) multiplies surrounding brightness by **~7.5×–12×**!

@@ -35,7 +35,7 @@ function VitreousMaterials.EnsureDefined()
 			rimSharpness = 3.0,
 			roughnessVal = 0.32,
 			metallicVal = 0.12,
-			emissiveStrength = 0.015,
+			emissiveStrength = 0.0,
 			archetype = 0.0,
 			useObjectSpace = 0.0,
 			detailStrength = 0.62,
@@ -344,6 +344,243 @@ function VitreousMaterials.EnsureDefined()
 		},
 	})
 
+	-- Translucent ruby glass for DockFloodSiren dome (idle dim vs active blazing crimson)
+	ensureMaterial({
+		Name = "SirenRubyIdle",
+		Pipeline = "Transparent",
+		Shader = "quartz_crystal",
+		Blend = "Alpha",
+		Faces = "Both",
+		Params = {
+			glowColor = Color.new(0.45, 0.05, 0.06),
+			glowStrength = 0.22,
+			faceAlpha = 0.45,
+			rimSharpness = 2.6,
+			bandSpacing = 2.2,
+			bandSpeed = 0.12,
+			fadeDistance = 0.6,
+		},
+		Surface = {
+			Tint = Color.fromRGB(110, 16, 20),
+			RoughnessMult = 0.16,
+		},
+	})
+
+	ensureMaterial({
+		Name = "SirenRubyActive",
+		Pipeline = "Transparent",
+		Shader = "quartz_crystal",
+		Blend = "Alpha",
+		Faces = "Both",
+		Params = {
+			glowColor = Color.new(1.0, 0.08, 0.10),
+			glowStrength = 2.65,
+			faceAlpha = 0.44,
+			rimSharpness = 1.8,
+			bandSpacing = 1.0,
+			bandSpeed = 2.6,
+			fadeDistance = 0.85,
+		},
+		Surface = {
+			Tint = Color.fromRGB(255, 28, 36),
+			RoughnessMult = 0.12,
+		},
+	})
+
+	ensureMaterial({
+		Name = "SirenBeaconCore",
+		Pipeline = "Opaque",
+		Shader = "vitreous_cel",
+		Params = {
+			shadeColor = Color.new(0.75, 0.10, 0.12),
+			bands = 2.0,
+			rimColor = Color.new(1.0, 0.30, 0.32),
+			rimStrength = 0.35,
+			rimSharpness = 2.0,
+			roughnessVal = 0.18,
+			metallicVal = 0.10,
+			emissiveStrength = 1.65,
+			archetype = 4.0,
+			useObjectSpace = 1.0,
+			detailStrength = 0.30,
+			inkColor = refinedInk,
+			inkWeight = 1.0,
+		},
+		Surface = {
+			Tint = Color.fromRGB(255, 36, 44),
+			RoughnessMult = 0.18,
+			Neon = true,
+		},
+		Emission = {
+			Tint = Color.fromRGB(255, 36, 44),
+			Intensity = 2.4,
+		},
+	})
+
+	-- Object-space luminous cyan porthole visor for Bell-Diver brass diving helmet
+	ensureMaterial({
+		Name = "DiverVisorGlass",
+		Pipeline = "Opaque",
+		Shader = "vitreous_cel",
+		Params = {
+			shadeColor = Color.new(0.18, 0.62, 0.72),
+			bands = 2.0,
+			rimColor = Color.new(0.56, 1.0, 0.96),
+			rimStrength = 0.38,
+			rimSharpness = 2.2,
+			roughnessVal = 0.12,
+			metallicVal = 0.16,
+			emissiveStrength = 0.82,
+			archetype = 0.0,
+			useObjectSpace = 1.0,
+			detailStrength = 0.25,
+			inkColor = refinedInk,
+			inkWeight = 1.0,
+		},
+		Surface = {
+			Tint = Color.fromRGB(72, 232, 224),
+			RoughnessMult = 0.12,
+			Neon = true,
+		},
+		Emission = {
+			Tint = Color.fromRGB(72, 232, 224),
+			Intensity = 1.25,
+		},
+	})
+
+	-- Object-space unlit dark-teal porthole visor for Bell-Diver helmet ([F] Headlamp OFF)
+	ensureMaterial({
+		Name = "DiverVisorOff",
+		Pipeline = "Opaque",
+		Shader = "vitreous_cel",
+		Params = {
+			shadeColor = Color.new(0.08, 0.22, 0.26),
+			bands = 2.0,
+			rimColor = Color.new(0.22, 0.48, 0.54),
+			rimStrength = 0.14,
+			rimSharpness = 3.2,
+			roughnessVal = 0.16,
+			metallicVal = 0.20,
+			emissiveStrength = 0.0,
+			archetype = 0.0,
+			useObjectSpace = 1.0,
+			detailStrength = 0.22,
+			inkColor = refinedInk,
+			inkWeight = 1.0,
+		},
+		Surface = {
+			Tint = Color.fromRGB(26, 70, 82),
+			RoughnessMult = 0.16,
+			MetallicMult = 0.20,
+		},
+	})
+
+	-- Stage 2 (v1.2.2): 100% Pure Pitch-Black Void shader for ShadowStalker_1..3
+	-- Zero grey highlights, zero specular, zero outlines — ONLY their red eyes glow!
+	ensureMaterial({
+		Name = "ShadowPitchBlack",
+		Pipeline = "Opaque",
+		Shader = "shadow_void",
+		Surface = {
+			Tint = Color.new(0.0, 0.0, 0.0),
+			RoughnessMult = 1.0,
+			MetallicMult = 0.0,
+		},
+	})
+
+	-- Stage 2: Piercing glowing crimson-red Stalker eyes
+	ensureMaterial({
+		Name = "StalkerRedEye",
+		Pipeline = "Opaque",
+		Shader = "vitreous_cel",
+		Params = {
+			shadeColor = Color.new(0.95, 0.04, 0.05),
+			bands = 2.0,
+			rimColor = Color.new(1.0, 0.25, 0.25),
+			rimStrength = 0.40,
+			rimSharpness = 1.8,
+			roughnessVal = 0.12,
+			metallicVal = 0.05,
+			emissiveStrength = 2.4,
+			archetype = 4.0,
+			useObjectSpace = 1.0,
+			detailStrength = 0.10,
+			inkColor = refinedInk,
+			inkWeight = 0.0,
+		},
+		Surface = {
+			Tint = Color.fromRGB(255, 16, 20),
+			RoughnessMult = 0.12,
+			Neon = true,
+		},
+		Emission = {
+			Tint = Color.fromRGB(255, 16, 20),
+			Intensity = 3.6,
+		},
+	})
+
+	-- Stage 2: Blazing glowing orange-amber Molten Lava inside Smelter & Mold Vessel
+	ensureMaterial({
+		Name = "MoltenLava",
+		Pipeline = "Opaque",
+		Shader = "vitreous_cel",
+		Params = {
+			shadeColor = Color.new(0.95, 0.36, 0.05),
+			bands = 2.0,
+			rimColor = Color.new(1.0, 0.78, 0.22),
+			rimStrength = 0.42,
+			rimSharpness = 1.8,
+			roughnessVal = 0.22,
+			metallicVal = 0.05,
+			emissiveStrength = 2.1,
+			archetype = 4.0,
+			useObjectSpace = 0.0,
+			detailStrength = 0.65,
+			inkColor = refinedInk,
+			inkWeight = 0.0,
+		},
+		Surface = {
+			Tint = Color.fromRGB(255, 118, 22),
+			RoughnessMult = 0.22,
+			Neon = true,
+		},
+		Emission = {
+			Tint = Color.fromRGB(255, 118, 22),
+			Intensity = 2.8,
+		},
+	})
+
+	-- Stage 2: Radiant pure white Exit Light portal at the end of CavernEscapeCorridor
+	ensureMaterial({
+		Name = "WhiteExitPortal",
+		Pipeline = "Opaque",
+		Shader = "vitreous_cel",
+		Params = {
+			shadeColor = Color.new(1.0, 1.0, 1.0),
+			bands = 2.0,
+			rimColor = Color.new(1.0, 1.0, 1.0),
+			rimStrength = 0.50,
+			rimSharpness = 1.5,
+			roughnessVal = 0.10,
+			metallicVal = 0.0,
+			emissiveStrength = 2.5,
+			archetype = 0.0,
+			useObjectSpace = 0.0,
+			detailStrength = 0.0,
+			inkColor = Color.new(1.0, 1.0, 1.0),
+			inkWeight = 0.0,
+		},
+		Surface = {
+			Tint = Color.new(1.0, 1.0, 1.0),
+			RoughnessMult = 0.10,
+			Neon = true,
+		},
+		Emission = {
+			Tint = Color.new(1.0, 1.0, 1.0),
+			Intensity = 3.2,
+		},
+	})
+
 	-- Deep volumetric optical Glass Tide ocean water (1800x44x1800, M2 spec calibrated)
 	ensureMaterial({
 		Name = "GlassTideOcean",
@@ -406,7 +643,7 @@ function VitreousMaterials.ApplyArenaMaterials()
 				ent.Light = { LightColor = Color.new(0.20, 0.90, 0.88), Intensity = 6.0, Range = 16 }
 			elseif ent.Name == "UpperArchLight" or ent.Name == "MidArchLight" then
 				ent.Light = { LightColor = Color.new(0.26, 0.56, 0.64), Intensity = 2.2, Range = 20 }
-			elseif startsWith(ent.Name, "BeaconLight_") then
+			elseif startsWith(ent.Name, "BeaconLight_") or startsWith(ent.Name, "DockSiren") or ent.Name == "S2PortalLight" then
 				continue
 			end
 		end
@@ -441,6 +678,27 @@ function VitreousMaterials.ApplyArenaMaterials()
 		then
 			ent.Material = "DockTimber"
 			appliedCount += 1
+		elseif name == "S2PortalCore" then
+			ent.Material = "SirenRubyActive"
+			appliedCount += 1
+		elseif name == "S2PortalLintels" then
+			ent.Material = "WeatheredBrass"
+			appliedCount += 1
+		elseif name == "DockSirenDome" then
+			ent.Material = "SirenRubyIdle"
+			appliedCount += 1
+		elseif name == "DockSirenRotor" or name == "DockSirenLens" then
+			ent.Material = "WeatheredBrassMoving"
+			appliedCount += 1
+		elseif startsWith(name, "SirenPillarBand_")
+			or name == "SirenPillarCapital"
+			or name == "SirenBaseCollar"
+			or name == "SirenDomeCap"
+			or name == "SirenFinial"
+			or startsWith(name, "SirenCageBar_")
+		then
+			ent.Material = "WeatheredBrass"
+			appliedCount += 1
 		elseif startsWith(name, "QuartzAura_")
 			or startsWith(name, "AstrolabeAura_")
 			or startsWith(name, "HeartAura_")
@@ -451,9 +709,17 @@ function VitreousMaterials.ApplyArenaMaterials()
 			ent.Material = "LuminousQuartz"
 			appliedCount += 1
 		elseif startsWith(name, "QuartzCore_")
+			or startsWith(name, "QuartzTipTop_")
+			or startsWith(name, "QuartzTipBot_")
+			or startsWith(name, "QuartzShardlet_")
 			or startsWith(name, "BrassAstrolabe_")
 			or startsWith(name, "HorologistHeart_")
+			or startsWith(name, "HeartTipTop_")
+			or startsWith(name, "HeartTipBot_")
 			or startsWith(name, "AbyssalCore_")
+			or startsWith(name, "AbyssalTipTop_")
+			or startsWith(name, "AbyssalTipBot_")
+			or startsWith(name, "AbyssalNeedle")
 			or name == "MuseumTrophy_QuartzCore"
 			or name == "MuseumTrophy_HorologistHeart"
 			or name == "MuseumTrophy_AbyssalCore"
@@ -547,7 +813,63 @@ function VitreousMaterials.ApplyArenaMaterials()
 		baseplate.Color = Color.new(0.05, 0.10, 0.14)
 	end
 
-	print(string.format("[GlassTide] VitreousMaterials (M2 5-archetype cel + #081116 1.0-1.25px ink + optical water) applied to %d surfaces", appliedCount))
+	-- Style Stage 2: GlassTideStage2 (X = 4000) cleanly with WetObsidian, DockTimber, WeatheredBrass,
+	-- LuminousQuartz (quartz_crystal.slang), AmberLantern torches, & WhiteExitPortal (ZERO grey studs!)
+	local stage2 = World.FindDescendant("GlassTideStage2")
+	if stage2 then
+		for _, ent in stage2:Descendants() do
+			if ent.Shape == nil then
+				continue
+			end
+			local name = ent.Name
+			if name == "Stage2ExitLight" then
+				ent.Material = "WhiteExitPortal"
+				ent.Color = Color.new(1, 1, 1)
+			elseif startsWith(name, "CavernWallCrystal_")
+				or startsWith(name, "WallCrystalSub_")
+				or startsWith(name, "CrystalSpireA_")
+				or startsWith(name, "CrystalSpireB_")
+			then
+				ent.Material = "LuminousQuartz"
+			elseif name == "CavernGateLockSeal" then
+				ent.Material = "StalkerRedEye"
+				ent.Color = Color.new(0.88, 0.06, 0.08)
+			elseif startsWith(name, "MinecartCrystal_")
+				or name == "CavernDoorKey"
+				or name == "GateKeyholeSocket"
+			then
+				ent.Material = "QuartzCoreSolid"
+			elseif startsWith(name, "CavernTorchFlame_") then
+				ent.Material = "AmberLantern"
+			elseif startsWith(name, "S2_Rail_")
+				or name == "S2_RailL"
+				or name == "S2_RailR"
+				or startsWith(name, "MinecartWheel_")
+				or name == "MinecartTrim"
+				or name == "SmelterHood"
+				or name == "MoldCrucibleRim"
+				or name == "DoorKeyCross"
+				or startsWith(name, "GateBar_")
+				or startsWith(name, "GrappleRing_S2_")
+				or startsWith(name, "CavernTorch_")
+			then
+				ent.Material = "WeatheredBrass"
+			elseif name == "MinecartBed"
+				or startsWith(name, "S2_MineArch")
+				or startsWith(name, "S2_RailTie_")
+				or startsWith(name, "CavernHideCrate_")
+				or startsWith(name, "CorridorTimber_")
+				or startsWith(name, "CorrTimber")
+			then
+				ent.Material = "DockTimber"
+			else
+				ent.Material = "WetObsidian"
+			end
+			appliedCount += 1
+		end
+	end
+
+	print(string.format("[GlassTide] VitreousMaterials (M2 5-archetype cel + #081116 1.0-1.25px ink + optical water + Stage 2) applied to %d surfaces", appliedCount))
 end
 
 return VitreousMaterials

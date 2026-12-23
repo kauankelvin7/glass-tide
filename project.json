@@ -1,7 +1,167 @@
 {
 	"name":	"GlassTide",
-	"next_row":	"0000000000000023",
+	"next_row":	"0000000000000064",
 	"assets":	{
+		"2100000000000024":	{
+			"type":	"texture",
+			"path":	"assets/icons/hourglass_0.png",
+			"checksum":	"fnv1a:4491c75dd0c4f999"
+		},
+		"2100000000000025":	{
+			"type":	"texture",
+			"path":	"assets/icons/hourglass_1.png",
+			"checksum":	"fnv1a:b4857b3648b3d3c1"
+		},
+		"2100000000000026":	{
+			"type":	"texture",
+			"path":	"assets/icons/hourglass_2.png",
+			"checksum":	"fnv1a:af0a8288b27fe555"
+		},
+		"2100000000000027":	{
+			"type":	"texture",
+			"path":	"assets/icons/hourglass_3.png",
+			"checksum":	"fnv1a:7d782eeb55ec5be5"
+		},
+		"2100000000000028":	{
+			"type":	"texture",
+			"path":	"assets/icons/hourglass_4.png",
+			"checksum":	"fnv1a:9856c1224265c9c0"
+		},
+		"2100000000000029":	{
+			"type":	"texture",
+			"path":	"assets/icons/hourglass_5.png",
+			"checksum":	"fnv1a:475c9f8910fda736"
+		},
+		"210000000000002a":	{
+			"type":	"texture",
+			"path":	"assets/icons/hourglass_6.png",
+			"checksum":	"fnv1a:9fec0650425abb7e"
+		},
+		"210000000000002b":	{
+			"type":	"texture",
+			"path":	"assets/icons/hourglass_7.png",
+			"checksum":	"fnv1a:66304658778a9b5d"
+		},
+		"210000000000002c":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_bell.png",
+			"checksum":	"fnv1a:8a895c3e1f02048a"
+		},
+		"210000000000002d":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_grapple.png",
+			"checksum":	"fnv1a:be95c9ef44fd9dca"
+		},
+		"210000000000002e":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_lantern_off.png",
+			"checksum":	"fnv1a:197c9d7448580702"
+		},
+		"210000000000002f":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_lantern_on.png",
+			"checksum":	"fnv1a:83d626be25989757"
+		},
+		"2100000000000030":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_mute_off.png",
+			"checksum":	"fnv1a:a1b38c7fc9284ed1"
+		},
+		"2100000000000031":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_mute_on.png",
+			"checksum":	"fnv1a:47bf4c5801e5647e"
+		},
+		"2100000000000032":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_pulse.png",
+			"checksum":	"fnv1a:d94e621e59a94443"
+		},
+		"2100000000000033":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_shard.png",
+			"checksum":	"fnv1a:0c45586c6e01b05d"
+		},
+		"2100000000000034":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_wave.png",
+			"checksum":	"fnv1a:281cf08dea30ea07"
+		},
+		"210000000000003a":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_reticle_flash.png",
+			"checksum":	"fnv1a:263b1595c91295fb"
+		},
+		"210000000000003b":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_reticle_invalid.png",
+			"checksum":	"fnv1a:1d06647e9f168862"
+		},
+		"210000000000003c":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_reticle_valid.png",
+			"checksum":	"fnv1a:9b552a50ec8bbcc2"
+		},
+		"2100000000000045":	{
+			"type":	"texture",
+			"path":	"assets/icons/veins_bl.png",
+			"checksum":	"fnv1a:6aecc6ce1ce0ab1b"
+		},
+		"2100000000000046":	{
+			"type":	"texture",
+			"path":	"assets/icons/veins_br.png",
+			"checksum":	"fnv1a:9ec981cc4bac5d08"
+		},
+		"2100000000000047":	{
+			"type":	"texture",
+			"path":	"assets/icons/veins_tl.png",
+			"checksum":	"fnv1a:50a56bb7d541eac6"
+		},
+		"2100000000000048":	{
+			"type":	"texture",
+			"path":	"assets/icons/veins_tr.png",
+			"checksum":	"fnv1a:fef7b2b3574fb4d1"
+		},
+		"2100000000000049":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_helmet_off.png",
+			"checksum":	"fnv1a:7b5d2e7c78e83ff4"
+		},
+		"210000000000004a":	{
+			"type":	"texture",
+			"path":	"assets/icons/icon_helmet_on.png",
+			"checksum":	"fnv1a:cb770eab3ea7d130"
+		},
+		"210000000000005d":	{
+			"type":	"texture",
+			"path":	"assets/icons/hud_eyes_0.png",
+			"checksum":	"fnv1a:f191ce15017ebb77"
+		},
+		"210000000000005e":	{
+			"type":	"texture",
+			"path":	"assets/icons/hud_eyes_1.png",
+			"checksum":	"fnv1a:994a9651abebfe7f"
+		},
+		"210000000000005f":	{
+			"type":	"texture",
+			"path":	"assets/icons/hud_eyes_2.png",
+			"checksum":	"fnv1a:163a6d16c0cee7f5"
+		},
+		"2100000000000060":	{
+			"type":	"texture",
+			"path":	"assets/icons/hud_eyes_3.png",
+			"checksum":	"fnv1a:7ed454bb12f94d79"
+		},
+		"2100000000000061":	{
+			"type":	"texture",
+			"path":	"assets/icons/hud_eyes_4.png",
+			"checksum":	"fnv1a:193937cf88fa42b1"
+		},
+		"2100000000000062":	{
+			"type":	"texture",
+			"path":	"assets/icons/jumpscare_stalker.png",
+			"checksum":	"fnv1a:9ab5707d79f8401f"
+		},
 		"220000000000000e":	{
 			"type":	"audio",
 			"path":	"assets/audio/bell_strike.ogg",
@@ -87,6 +247,76 @@
 			"path":	"assets/audio/ui_click.ogg",
 			"checksum":	"fnv1a:6b510d9693bf3fff"
 		},
+		"220000000000003f":	{
+			"type":	"audio",
+			"path":	"assets/audio/tide_alarm.ogg",
+			"checksum":	"fnv1a:90feeaa0eae55504"
+		},
+		"2200000000000040":	{
+			"type":	"audio",
+			"path":	"assets/audio/sentinel_stun_loop.ogg",
+			"checksum":	"fnv1a:db253ba1ecdf8a7e"
+		},
+		"2200000000000050":	{
+			"type":	"audio",
+			"path":	"assets/audio/pickaxe_hit.ogg",
+			"checksum":	"fnv1a:4ae850c9a4e849e3"
+		},
+		"2200000000000051":	{
+			"type":	"audio",
+			"path":	"assets/audio/smelter_lava.ogg",
+			"checksum":	"fnv1a:b4d3e15a2138449d"
+		},
+		"2200000000000052":	{
+			"type":	"audio",
+			"path":	"assets/audio/mold_cool.ogg",
+			"checksum":	"fnv1a:f724f0d53c57980a"
+		},
+		"2200000000000053":	{
+			"type":	"audio",
+			"path":	"assets/audio/gate_open.ogg",
+			"checksum":	"fnv1a:8457382e9894d734"
+		},
+		"2200000000000054":	{
+			"type":	"audio",
+			"path":	"assets/audio/stalker_hiss.ogg",
+			"checksum":	"fnv1a:62cbb10c94657324"
+		},
+		"2200000000000055":	{
+			"type":	"audio",
+			"path":	"assets/audio/stage2_chase.ogg",
+			"checksum":	"fnv1a:fe33560818032cb8"
+		},
+		"2200000000000056":	{
+			"type":	"audio",
+			"path":	"assets/audio/stage2_escape.ogg",
+			"checksum":	"fnv1a:0779f62e8407e09e"
+		},
+		"2200000000000058":	{
+			"type":	"audio",
+			"path":	"assets/audio/cavern_ambient.ogg",
+			"checksum":	"fnv1a:1828b2b7d02d7985"
+		},
+		"2200000000000059":	{
+			"type":	"audio",
+			"path":	"assets/audio/stalker_roar.ogg",
+			"checksum":	"fnv1a:c15abd9a19c2083f"
+		},
+		"220000000000005a":	{
+			"type":	"audio",
+			"path":	"assets/audio/stalker_footsteps.ogg",
+			"checksum":	"fnv1a:bf2d0d6e3d06fe3f"
+		},
+		"220000000000005b":	{
+			"type":	"audio",
+			"path":	"assets/audio/stalker_jumpscare.ogg",
+			"checksum":	"fnv1a:c9f00f3da470fe63"
+		},
+		"220000000000005c":	{
+			"type":	"audio",
+			"path":	"assets/audio/pulse_reflect_glitch.ogg",
+			"checksum":	"fnv1a:189082b2f4ce72ac"
+		},
 		"2400000000000001":	{
 			"type":	"script",
 			"path":	"scripts/autorun/TideController.server.luau",
@@ -166,6 +396,56 @@
 			"type":	"script",
 			"path":	"scripts/client/LobbyHUD.client.luau",
 			"checksum":	"fnv1a:faaa057a39d68964"
+		},
+		"2400000000000023":	{
+			"type":	"script",
+			"path":	"scripts/client/PixelIcons.client.luau",
+			"checksum":	"fnv1a:1dd2e2c2dd4e39f6"
+		},
+		"2400000000000035":	{
+			"type":	"script",
+			"path":	"scripts/autorun/CharacterAnim.server.luau",
+			"checksum":	"fnv1a:e42062bc514754ef"
+		},
+		"2400000000000039":	{
+			"type":	"script",
+			"path":	"scripts/client/PixelUI.client.luau",
+			"checksum":	"fnv1a:cd885292fef080bd"
+		},
+		"2400000000000043":	{
+			"type":	"script",
+			"path":	"scripts/client/HelmetFX.client.luau",
+			"checksum":	"fnv1a:91158d18c87fb267"
+		},
+		"2400000000000044":	{
+			"type":	"script",
+			"path":	"scripts/systems/DiverHelmet.server.luau",
+			"checksum":	"fnv1a:711ef9f05354c627"
+		},
+		"240000000000004d":	{
+			"type":	"script",
+			"path":	"scripts/systems/Stage2Stalkers.server.luau",
+			"checksum":	"fnv1a:8f5b0d728c51e0bb"
+		},
+		"240000000000004e":	{
+			"type":	"script",
+			"path":	"scripts/systems/StageFlow.server.luau",
+			"checksum":	"fnv1a:693d4abb69a369f4"
+		},
+		"240000000000004f":	{
+			"type":	"script",
+			"path":	"scripts/systems/Stage2Cavern.server.luau",
+			"checksum":	"fnv1a:507196ff489e8ea5"
+		},
+		"2400000000000057":	{
+			"type":	"script",
+			"path":	"scripts/client/Stage2HUD.client.luau",
+			"checksum":	"fnv1a:7f7ac7b0ceee1484"
+		},
+		"2400000000000063":	{
+			"type":	"script",
+			"path":	"scripts/systems/MonsterNav.server.luau",
+			"checksum":	"fnv1a:5f7ac5380edb9baf"
 		}
 	}
 }

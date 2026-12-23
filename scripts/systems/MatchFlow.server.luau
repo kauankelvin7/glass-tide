@@ -7,6 +7,7 @@
 
 local TideConfig = require("../shared/TideConfig")
 local PlayerData = require("./PlayerData.server")
+local StageFlow = require("./StageFlow.server")
 
 local MatchFlow = {}
 
@@ -177,6 +178,9 @@ function MatchFlow.IsPlayerInExpedition(player: Entity): boolean
 end
 
 function MatchFlow.CanUseGameplayInputs(player: Entity): boolean
+	if StageFlow.IsInStage2(player) then
+		return true
+	end
 	if state == "LOBBY" or not inExpeditionByPlayer[player] then
 		return false
 	end

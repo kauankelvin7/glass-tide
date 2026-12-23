@@ -4,22 +4,31 @@
 
 local TideConfig = {}
 
--- When true, full cycle = 120s for development playtesting (D8).
--- When false, full cycle = 360s (6 minutes).
+-- v1.3.2 Production 2-Minute Pre-Rise Cycle Pacing:
+-- EBB (15s) + LOW_FLOOR (105s) = 120s (2 minutes) before water starts rising,
+-- followed by RISING_TIDE (24s, or 17.78s under Flash Surge) and GLASS_SURGE (16s) -> 160s total.
 TideConfig.DEBUG_FAST_CYCLE = false
 
-TideConfig.FAST_CYCLE_SECONDS = 120
-TideConfig.FULL_CYCLE_SECONDS = 360
+TideConfig.FAST_CYCLE_SECONDS = 160
+TideConfig.FULL_CYCLE_SECONDS = 160
+TideConfig.PRE_RISE_SECONDS = 120
+TideConfig.EBB_SECONDS = 15
+TideConfig.LOW_FLOOR_SECONDS = 105
+TideConfig.RISING_TIDE_SECONDS = 24
+TideConfig.GLASS_SURGE_SECONDS = 16
 
 -- Water plane heights (Y axis)
 TideConfig.WATER_EBB_START_Y = 20
 TideConfig.WATER_LOW_FLOOR_Y = 1
 TideConfig.WATER_RISING_END_Y = 19
-TideConfig.WATER_SURGE_PEAK_Y = 22
+TideConfig.WATER_SURGE_PEAK_Y = 22.8 -- laps aggressively right under Dock lip (Y=24)
 TideConfig.WATER_HALF_HEIGHT = 22.0 -- GlassTideWater is 44 units tall (center = surfaceY - 22)
 
--- Submersion rule
-TideConfig.SUBMERGE_TIMEOUT_SECONDS = 3.0
+-- Water kill & respawn rules (v1.0.7: Instant-kill water on contact, overriding D5)
+TideConfig.SUBMERGE_TIMEOUT_SECONDS = 0.0
+TideConfig.WATER_KILL_SURFACE_MARGIN = 0.35
+TideConfig.PLAYER_RESPAWN_DELAY = 1.2
+TideConfig.SPAWN_PROTECT_SECONDS = 2.0
 
 -- World landmark names (must match scene entities)
 TideConfig.WATER_ENTITY_NAME = "GlassTideWater"
@@ -37,6 +46,68 @@ TideConfig.CAVERN_BOUNDS = {
 }
 TideConfig.DOCK_BELL_NAME = "DockBell"
 TideConfig.DOCK_BELL_LIGHT_NAME = "DockBellLight"
+TideConfig.DOCK_SIREN_PILLAR_NAME = "DockSirenPillar"
+TideConfig.DOCK_SIREN_NAME = "DockFloodSiren"
+TideConfig.DOCK_SIREN_ROTOR_NAME = "DockSirenRotor"
+TideConfig.DOCK_SIREN_DOME_NAME = "DockSirenDome"
+TideConfig.DOCK_SIREN_SPOT_NAME = "DockSirenSpotLight"
+TideConfig.DOCK_SIREN_POINT_NAME = "DockSirenPointLight"
+TideConfig.DOCK_STAGE2_PORTAL_NAME = "DockStage2Portal"
+
+-- Stage 2: The Obsidian Cavern (isolated at X = 4000, 100% separate from Stage 1 ocean/tide)
+TideConfig.STAGE2_REALM_NAME = "GlassTideStage2"
+TideConfig.STAGE2_X_THRESHOLD = 3500
+TideConfig.STAGE2_SPAWN_POS = Vector3.new(4000, 3.0, -48)
+TideConfig.STAGE2_CRYSTALS_REQUIRED = 10
+TideConfig.STAGE2_CRYSTAL_HITS = 3
+TideConfig.STAGE2_SMELT_SECONDS = 4.0
+TideConfig.STAGE2_COOL_SECONDS = 3.0
+TideConfig.STAGE2_LIT_SECONDS = 30.0
+TideConfig.STAGE2_BLACKOUT_SECONDS = 30.0
+TideConfig.STAGE2_HIDE_CRATE_RADIUS = 5.4
+TideConfig.STAGE2_WALK_SPEED = 16.0
+TideConfig.STAGE2_SPRINT_SPEED = 23.2 -- ~1.45x base walk speed with [Left Shift]
+TideConfig.STAGE2_JUMP_POWER = 0.0 -- Jump completely disabled inside Stage 2
+TideConfig.STAGE1_DEFAULT_JUMP_POWER = 50.0
+TideConfig.STAGE2_GLITCH_SECONDS = 10.0
+TideConfig.STAGE2_JUMPSCARE_SECONDS = 0.75
+TideConfig.STAGE2_CLEAR_BONUS_SHARDS = 250
+TideConfig.LANTERN_OVERHEAT_WARN = 2.0
+TideConfig.LANTERN_OVERHEAT_TRIGGER = 3.5
+TideConfig.LANTERN_OVERHEAT_COOLDOWN = 9.0
+TideConfig.STAGE2_WALL_CRYSTALS = {
+	"CavernWallCrystal_1",
+	"CavernWallCrystal_2",
+	"CavernWallCrystal_3",
+	"CavernWallCrystal_4",
+	"CavernWallCrystal_5",
+	"CavernWallCrystal_6",
+	"CavernWallCrystal_7",
+	"CavernWallCrystal_8",
+	"CavernWallCrystal_9",
+	"CavernWallCrystal_10",
+}
+TideConfig.STAGE2_HIDE_CRATES = {
+	"CavernHideCrate_1",
+	"CavernHideCrate_2",
+	"CavernHideCrate_3",
+	"CavernHideCrate_4",
+	"CavernHideCrate_5",
+	"CavernHideCrate_6",
+	"CavernHideCrate_7",
+	"CavernHideCrate_8",
+	"CavernHideCrate_9",
+	"CavernHideCrate_10",
+}
+TideConfig.STAGE2_STALKER = {
+	LightFreezeRange = 42.0,
+	LightFreezeDot = 0.72,
+	StalkSpeed = 11.8,
+	EnragedSpeed = 14.2,
+	KillRadius = 3.6,
+	SpawnProtect = 2.0,
+	HissCooldown = 2.6,
+}
 TideConfig.DOCK_SPAWN_POS = Vector3.new(0, 26.5, -9)
 TideConfig.DELIVERY_PAD_HALF_EXTENTS = Vector3.new(4.5, 4.0, 4.5)
 TideConfig.BENCH_INTERACT_RANGE = 8.0
@@ -60,13 +131,13 @@ export type RelicSpec = {
 }
 
 local RELIC_SPECS: { RelicSpec } = {
-	{ name = "QuartzCore_1", tier = "QuartzCore", displayName = "QUARTZ CORE", value = 25, baseSpeedMult = 0.72, carryForwardOffset = 2.4, carryUpOffset = 1.2, halfHeight = 1.3 },
-	{ name = "QuartzCore_2", tier = "QuartzCore", displayName = "QUARTZ CORE", value = 25, baseSpeedMult = 0.72, carryForwardOffset = 2.4, carryUpOffset = 1.2, halfHeight = 1.3 },
-	{ name = "QuartzCore_3", tier = "QuartzCore", displayName = "QUARTZ CORE", value = 25, baseSpeedMult = 0.72, carryForwardOffset = 2.4, carryUpOffset = 1.2, halfHeight = 1.3 },
-	{ name = "BrassAstrolabe_1", tier = "BrassAstrolabe", displayName = "BRASS ASTROLABE", value = 40, baseSpeedMult = 0.68, carryForwardOffset = 2.6, carryUpOffset = 1.25, halfHeight = 1.35 },
-	{ name = "BrassAstrolabe_2", tier = "BrassAstrolabe", displayName = "BRASS ASTROLABE", value = 40, baseSpeedMult = 0.68, carryForwardOffset = 2.6, carryUpOffset = 1.25, halfHeight = 1.35 },
-	{ name = "HorologistHeart_1", tier = "HorologistHeart", displayName = "HOROLOGIST HEART", value = 75, baseSpeedMult = 0.62, carryForwardOffset = 2.8, carryUpOffset = 1.35, halfHeight = 1.6 },
-	{ name = "AbyssalCore_1", tier = "AbyssalCore", displayName = "ABYSSAL CORE", value = 100, baseSpeedMult = 0.56, carryForwardOffset = 2.9, carryUpOffset = 1.4, halfHeight = 1.65 },
+	{ name = "QuartzCore_1", tier = "QuartzCore", displayName = "QUARTZ CORE", value = 25, baseSpeedMult = 0.72, carryForwardOffset = 1.46, carryUpOffset = 0.14, halfHeight = 1.3 },
+	{ name = "QuartzCore_2", tier = "QuartzCore", displayName = "QUARTZ CORE", value = 25, baseSpeedMult = 0.72, carryForwardOffset = 1.46, carryUpOffset = 0.14, halfHeight = 1.3 },
+	{ name = "QuartzCore_3", tier = "QuartzCore", displayName = "QUARTZ CORE", value = 25, baseSpeedMult = 0.72, carryForwardOffset = 1.46, carryUpOffset = 0.14, halfHeight = 1.3 },
+	{ name = "BrassAstrolabe_1", tier = "BrassAstrolabe", displayName = "BRASS ASTROLABE", value = 40, baseSpeedMult = 0.68, carryForwardOffset = 1.56, carryUpOffset = 0.28, halfHeight = 1.35 },
+	{ name = "BrassAstrolabe_2", tier = "BrassAstrolabe", displayName = "BRASS ASTROLABE", value = 40, baseSpeedMult = 0.68, carryForwardOffset = 1.56, carryUpOffset = 0.28, halfHeight = 1.35 },
+	{ name = "HorologistHeart_1", tier = "HorologistHeart", displayName = "HOROLOGIST HEART", value = 75, baseSpeedMult = 0.62, carryForwardOffset = 1.48, carryUpOffset = 0.30, halfHeight = 1.6 },
+	{ name = "AbyssalCore_1", tier = "AbyssalCore", displayName = "ABYSSAL CORE", value = 100, baseSpeedMult = 0.56, carryForwardOffset = 1.48, carryUpOffset = 0.32, halfHeight = 1.65 },
 }
 TideConfig.RELIC_SPECS = RELIC_SPECS
 
@@ -91,20 +162,22 @@ TideConfig.QUARTZ_CORE = {
 	SpeedMultiplier = 0.72,
 	PickupRange = 9.0,
 	PromptRange = 9.0,
-	CarryForwardOffset = 2.1,
-	CarryUpOffset = 1.35,
+	CarryForwardOffset = 1.46,
+	CarryUpOffset = 0.14,
 	DropDistance = 3.0,
 	HalfHeight = 1.3,
 }
 
 -- Core Tools base configuration (upgraded live via PlayerData)
 -- Intensities are calibrated for Luduvo's EV100 auto-exposure (MinEV = 1.5, MaxEV = 14.0).
+-- Primary 360° surround PointLight illuminates floor/walls/ruins all around the player;
+-- Secondary forward SpotLight projects a deeper cone through the coastal fog.
 TideConfig.TOOLS = {
-	LanternRange = 38,
-	LanternFillRange = 18,
-	LanternSpotIntensity = 140.0,
-	LanternFillIntensity = 36.0,
-	LanternIntensity = 36.0,
+	LanternRange = 55,
+	LanternFillRange = 26,
+	LanternSpotIntensity = 720.0,
+	LanternFillIntensity = 360.0,
+	LanternIntensity = 360.0,
 	PulseCooldown = 8.0,
 	PulseRadius = 16.0,
 	PulseDuration = 0.6,
@@ -146,24 +219,24 @@ TideConfig.UPGRADES = {
 		id = "Pulse" :: UpgradeId,
 		name = "RESONANCE CAPACITOR",
 		costs = { 45, 100, 175 },
-		statLabels = { "16u / 3.5s / 8s", "19u / 4.5s / 7s", "22u / 5.5s / 6s", "26u / 6.5s / 5s" },
+		statLabels = { "16u / 3.2s / 8s", "19u / 4.2s / 7s", "22u / 5.2s / 6s", "26u / 6.2s / 5s" },
 	},
 	Lantern = {
 		id = "Lantern" :: UpgradeId,
 		name = "KEEPER'S LANTERN LENS",
 		costs = { 35, 80, 140 },
-		statLabels = { "20u / +6 AGGRO", "26u / +4.5 AGGRO", "32u / +3 AGGRO", "38u / +1.5 AGGRO" },
+		statLabels = { "22u / +8 AGGRO", "26u / +6 AGGRO", "30u / +4 AGGRO", "34u / +2 AGGRO" },
 	},
 }
 
 local HARNESS_SPEEDS = { 0.72, 0.80, 0.88, 0.95 }
 local GRAPPLE_RANGES = { 32, 40, 48, 56 }
 local GRAPPLE_COOLDOWNS = { 6.0, 5.0, 4.2, 3.5 }
-local PULSE_STUNS = { 3.5, 4.5, 5.5, 6.5 }
+local PULSE_STUNS = { 3.2, 4.2, 5.2, 6.2 }
 local PULSE_COOLDOWNS = { 8.0, 7.0, 6.0, 5.0 }
 local PULSE_RADII = { 16.0, 19.0, 22.0, 26.0 }
-local LANTERN_RANGES = { 20, 26, 32, 38 }
-local LANTERN_AGGRO_BONUSES = { 6.0, 4.5, 3.0, 1.5 }
+local LANTERN_RANGES = { 22, 26, 30, 34 }
+local LANTERN_AGGRO_BONUSES = { 8.0, 6.0, 4.0, 2.0 }
 
 local function clampLv(level: number): number
 	return math.clamp(math.floor(level), 0, TideConfig.MAX_UPGRADE_LEVEL) + 1
@@ -217,17 +290,17 @@ function TideConfig.GetPhaseFog(phase: TidePhaseId): FogRange
 	end
 end
 
--- Coral Sentinel configuration
+-- Coral Sentinel configuration (v1.0.7 relentless chase + instant-kill lethal strikes)
 TideConfig.SENTINEL = {
-	PatrolSpeed = 7.2,
-	ChaseSpeed = 11.4,
-	SurgeChaseSpeed = 13.6,
-	DetectRadius = 20.0,
-	LanternDetectRadius = 26.0,
-	LoseTargetRadius = 34.0,
-	StrikeRadius = 3.5,
-	StrikeGraceCooldown = 3.5,
-	KnockbackDistance = 11.0,
+	PatrolSpeed = 9.2,
+	ChaseSpeed = 15.8,
+	SurgeChaseSpeed = 18.8,
+	DetectRadius = 24.0,
+	LanternDetectRadius = 32.0,
+	LoseTargetRadius = 46.0,
+	StrikeRadius = 3.8,
+	StrikeGraceCooldown = 2.0,
+	KnockbackDistance = 12.5,
 	HoverOffset = 4.2,
 }
 
@@ -257,7 +330,7 @@ TideConfig.MODIFIERS = {
 	MurkyTide = {
 		id = "MurkyTide" :: ModifierId,
 		label = "MURKY TIDE",
-		shortDesc = "DENSE FOG  ·  +20% SHARDS",
+		shortDesc = "DENSE FOG · +20% SHARDS",
 		payoutBonus = 0.20,
 		fogMult = 0.70,
 		riseSpeedMult = 1.0,
@@ -266,7 +339,7 @@ TideConfig.MODIFIERS = {
 	FlashSurge = {
 		id = "FlashSurge" :: ModifierId,
 		label = "FLASH SURGE",
-		shortDesc = "RAPID RISE  ·  FAST SENTINELS  ·  +35% SHARDS",
+		shortDesc = "FAST RISE · +35% SHARDS",
 		payoutBonus = 0.35,
 		fogMult = 1.0,
 		riseSpeedMult = 1.35,
@@ -295,10 +368,10 @@ export type PhaseDef = {
 }
 
 TideConfig.PHASES = {
-	{ id = "EBB", label = "EBB", startPct = 0.0, endPct = 0.25 },
-	{ id = "LOW_FLOOR", label = "LOW FLOOR", startPct = 0.25, endPct = 0.67 },
-	{ id = "RISING_TIDE", label = "RISING TIDE", startPct = 0.67, endPct = 0.875 },
-	{ id = "GLASS_SURGE", label = "GLASS SURGE", startPct = 0.875, endPct = 1.0 },
+	{ id = "EBB", label = "EBB", startPct = 0.0, endPct = 15 / 160 },
+	{ id = "LOW_FLOOR", label = "LOW FLOOR", startPct = 15 / 160, endPct = 120 / 160 },
+	{ id = "RISING_TIDE", label = "RISING TIDE", startPct = 120 / 160, endPct = 144 / 160 },
+	{ id = "GLASS_SURGE", label = "GLASS SURGE", startPct = 144 / 160, endPct = 1.0 },
 }
 
 -- Shared network messages
@@ -334,8 +407,19 @@ TideConfig.Net = {
 	}),
 	ToolState = Net.ToClients("GlassTide_ToolState", {
 		lanternOn = false,
+		lanternOverheat = 0,
 		pulseCooldown = 0,
 		grappleCooldown = 0,
+	}),
+	PortalLockState = Net.ToClients("GlassTide_PortalLockState", {
+		unlocked = false,
+		delivered = 0,
+		required = 7,
+	}),
+	HeadlampAim = Net.ToServer("GlassTide_HeadlampAim", {
+		dirX = 0,
+		dirY = 0,
+		dirZ = -1,
 	}),
 	PulseFX = Net.ToClients("GlassTide_PulseFX", {
 		originX = 0,
@@ -369,6 +453,7 @@ TideConfig.Net = {
 		grapple = 0,
 		pulse = 0,
 		lantern = 0,
+		maxUnlockedStage = 1,
 	}),
 	MatchState = Net.ToClients("GlassTide_MatchState", {
 		state = "LOBBY", -- "LOBBY" | "EXPEDITION" | "REPORT"
@@ -408,6 +493,65 @@ TideConfig.Net = {
 		midLit = false,
 		vaultLit = false,
 	}),
+	PlayerDeath = Net.ToClients("GlassTide_PlayerDeath", {
+		reason = "water", -- "water" | "sentinel"
+		duration = 1.2,
+	}),
+	SentinelStunState = Net.ToClients("GlassTide_SentinelStun", {
+		sentinelId = "",
+		stunned = false,
+		x = 0,
+		y = 0,
+		z = 0,
+	}),
+	SentinelChase = Net.ToClients("GlassTide_SentinelChase", {
+		chased = false,
+		dist = 999,
+	}),
+	StageState = Net.ToClients("GlassTide_StageState", {
+		stage = "STAGE_1", -- "STAGE_1" | "STAGE_2"
+	}),
+	StageRequest = Net.ToServer("GlassTide_StageRequest", {
+		action = "enter_stage2", -- "enter_stage2" | "return_stage1"
+	}),
+	Stage2State = Net.ToClients("GlassTide_Stage2State", {
+		phase = "MINE_CRYSTALS",
+		cartCount = 0,
+		cartRequired = 10,
+		carryingKind = "", -- "" | "RawCrystal" | "DoorKey"
+		objective = "MINE WALL CRYSTALS & LOAD MINECART (0 / 10)",
+		chaseActive = false,
+		toolsLocked = false,
+		lightCycle = "CAVERN_LIT", -- "CAVERN_LIT" | "CAVERN_BLACKOUT"
+		lightRemaining = 20,
+		progress = 0,
+	}),
+	Stage2Action = Net.ToServer("GlassTide_Stage2Action", {
+		action = "mine", -- "mine" | "interact" | "drop"
+	}),
+	Stage2SFX = Net.ToClients("GlassTide_Stage2SFX", {
+		sfx = "",
+		x = 0,
+		y = 0,
+		z = 0,
+		hasPos = false,
+	}),
+	Stage2Glitch = Net.ToClients("GlassTide_Stage2Glitch", {
+		duration = 10.0,
+		fromX = 0,
+		fromY = 0,
+		fromZ = 0,
+	}),
+	Stage2Jumpscare = Net.ToClients("GlassTide_Stage2Jumpscare", {
+		duration = 0.75,
+	}),
+	SprintState = Net.ToServer("GlassTide_SprintState", {
+		sprinting = false,
+	}),
+	Stage2Cleared = Net.ToClients("GlassTide_Stage2Cleared", {
+		bonusShards = 250,
+		totalShards = 0,
+	}),
 }
 
 function TideConfig.GetCycleDuration(): number
@@ -431,29 +575,38 @@ function TideConfig.SampleCycle(elapsed: number, modifierId: ModifierId?): (Tide
 	local wrapped = elapsed % duration
 	local pct = wrapped / duration
 
-	-- D12 Flash Surge: water rises 1.35x faster inside RISING_TIDE and GLASS_SURGE (3rd Bell)
-	-- starts immediately upon reaching Y = 19 (~82.185% instead of 87.5%), with zero plateau.
-	local riseStartPct = 0.67
-	local riseSpan = if modifierId == "FlashSurge" then (0.205 / 1.35) else 0.205
+	-- v1.3.2 2-Minute Pre-Rise Cycle Pacing (160s default cycle):
+	-- EBB: 0s..15s (15s) | LOW_FLOOR: 15s..120s (105s) => Total pre-rise = 120s (2 minutes exact)!
+	-- RISING_TIDE: 120s..144s (24s) | GLASS_SURGE: 144s..160s (16s)
+	-- D12 Flash Surge: water rises 1.35x faster inside RISING_TIDE (~17.78s),
+	-- triggering 3rd Bell (GLASS_SURGE) immediately upon reaching Y=19 (~137.78s, no plateau).
+	local ebbEndPct = TideConfig.EBB_SECONDS / duration
+	local riseStartPct = (TideConfig.EBB_SECONDS + TideConfig.LOW_FLOOR_SECONDS) / duration
+	local baseRiseSpan = TideConfig.RISING_TIDE_SECONDS / duration
+	local riseSpan = if modifierId == "FlashSurge" then (baseRiseSpan / 1.35) else baseRiseSpan
 	local surgeStartPct = riseStartPct + riseSpan
 
-	if pct < 0.25 then
-		local t = pct / 0.25
+	if pct < ebbEndPct then
+		local t = pct / ebbEndPct
 		local waterY = lerp(TideConfig.WATER_EBB_START_Y, TideConfig.WATER_LOW_FLOOR_Y, smoothStep(t))
-		local remaining = (0.25 - pct) * duration
+		local remaining = (ebbEndPct - pct) * duration
 		return "EBB", "EBB", waterY, remaining
 	elseif pct < riseStartPct then
 		local remaining = (riseStartPct - pct) * duration
 		return "LOW_FLOOR", "LOW FLOOR", TideConfig.WATER_LOW_FLOOR_Y, remaining
 	elseif pct < surgeStartPct then
-		local t = (pct - riseStartPct) / riseSpan
-		local waterY = lerp(TideConfig.WATER_LOW_FLOOR_Y, TideConfig.WATER_RISING_END_Y, smoothStep(t))
+		-- Accelerating climb on the 1st Bell so water visibly rushes right at the player's heels
+		local t = math.clamp((pct - riseStartPct) / riseSpan, 0, 1)
+		local accel = math.pow(t, 1.30)
+		local waterY = lerp(TideConfig.WATER_LOW_FLOOR_Y, TideConfig.WATER_RISING_END_Y, accel)
 		local remaining = (surgeStartPct - pct) * duration
 		return "RISING_TIDE", "RISING TIDE", waterY, remaining
 	else
+		-- Steep upward surge acceleration during GLASS_SURGE (3rd Bell)
 		local surgeSpan = math.max(0.01, 1.0 - surgeStartPct)
-		local t = (pct - surgeStartPct) / surgeSpan
-		local waterY = lerp(TideConfig.WATER_RISING_END_Y, TideConfig.WATER_SURGE_PEAK_Y, smoothStep(t))
+		local t = math.clamp((pct - surgeStartPct) / surgeSpan, 0, 1)
+		local surgeCurve = 1.0 - math.pow(1.0 - t, 2.2)
+		local waterY = lerp(TideConfig.WATER_RISING_END_Y, TideConfig.WATER_SURGE_PEAK_Y, surgeCurve)
 		local remaining = (1.0 - pct) * duration
 		return "GLASS_SURGE", "GLASS SURGE", waterY, remaining
 	end

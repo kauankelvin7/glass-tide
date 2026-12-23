@@ -8,8 +8,16 @@ local LootCarry = require("./LootCarry.server")
 local SentinelAI = require("./SentinelAI.server")
 local PlayerData = require("./PlayerData.server")
 local MatchFlow = require("./MatchFlow.server")
+local DiverHelmet = require("./DiverHelmet.server")
+local StageFlow = require("./StageFlow.server")
 
 local Tools = {}
+
+local stage2PulseReflectCb: ((origin: Vector3, radius: number) -> Vector3?)? = nil
+
+function Tools.BindStage2PulseReflector(cb: (origin: Vector3, radius: number) -> Vector3?)
+	stage2PulseReflectCb = cb
+end
 
 type ActiveGrapple = {
 	startPos: Vector3,
@@ -22,15 +30,19 @@ type ActiveGrapple = {
 
 local started = false
 local lanternOnByPlayer: { [Entity]: boolean } = {}
-local lanternRootByPlayer: { [Entity]: Entity } = {}
-local lanternSpotByPlayer: { [Entity]: Entity } = {}
-local lanternFillByPlayer: { [Entity]: Entity } = {}
+local headlampSpotByPlayer: { [Entity]: Entity } = {}
+local headlampFillByPlayer: { [Entity]: Entity } = {}
+local headlampAimDirByPlayer: { [Entity]: Vector3 } = {}
 local pulseCooldownByPlayer: { [Entity]: number } = {}
 local grappleCooldownByPlayer: { [Entity]: number } = {}
 local activeGrapples: { [Entity]: ActiveGrapple } = {}
 local lastSentKeyByPlayer: { [Entity]: string } = {}
 local flickeringByPlayer: { [Entity]: boolean } = {}
 local savedWalkSpeedForShop: { [Entity]: number } = {}
+local toolsLockedByPlayer: { [Entity]: boolean } = {}
+local lampStressByPlayer: { [Entity]: number } = {}
+local lampOverheatByPlayer: { [Entity]: number } = {}
+local lastOverheatWarnByPlayer: { [Entity]: number } = {}
 
 local function getAvatar(player: Entity): Entity?
 	if not player:IsAlive() then
@@ -71,9 +83,10 @@ end
 
 local function pushToolState(player: Entity, force: boolean?)
 	local on = lanternOnByPlayer[player] == true
+	local oh = math.max(0, lampOverheatByPlayer[player] or 0)
 	local pCd = math.max(0, pulseCooldownByPlayer[player] or 0)
 	local gCd = math.max(0, grappleCooldownByPlayer[player] or 0)
-	local key = string.format("%s|%.1f|%.1f", tostring(on), pCd, gCd)
+	local key = string.format("%s|%.1f|%.1f|%.1f", tostring(on), oh, pCd, gCd)
 	if not force and lastSentKeyByPlayer[player] == key then
 		return
 	end
@@ -81,196 +94,164 @@ local function pushToolState(player: Entity, force: boolean?)
 
 	Net.SendTo(player, TideConfig.Net.ToolState, {
 		lanternOn = on,
+		lanternOverheat = oh,
 		pulseCooldown = pCd,
 		grappleCooldown = gCd,
 	})
 end
 
-local function getLanternRanges(lanternLv: number): (number, number)
-	local baseRange = TideConfig.GetLanternStats(lanternLv) -- 20, 26, 32, 38
-	local spotRange = baseRange + 18 -- 38, 44, 50, 56 units forward beam
-	local fillRange = math.clamp(baseRange - 4, 14, 22) -- 16..22 units soft local fill
+local function getHeadlampRanges(lanternLv: number): (number, number)
+	local lv = math.clamp(math.floor(lanternLv), 0, TideConfig.MAX_UPGRADE_LEVEL)
+	local spotRange = 55 + lv * 6 -- 55, 61, 67, 73 units strong forward cone
+	local fillRange = 26 + lv * 4 -- 26, 30, 34, 38 units 360° surround glow
 	return spotRange, fillRange
 end
 
-local LANTERN_SPOT_COLOR = Color.new(1.0, 0.74, 0.36)
-local LANTERN_FILL_COLOR = Color.new(1.0, 0.70, 0.34)
+local HEADLAMP_SPOT_COLOR = Color.new(1.0, 0.82, 0.50)
+local HEADLAMP_FILL_COLOR = Color.new(1.0, 0.80, 0.48)
+local VISOR_LOCAL_OFFSET = Vector3.new(0, 1.58, -0.82)
+local DEFAULT_SPOT_LOCAL_ROT = Rotation.fromEuler(Vector3.new(84, 0, 0))
+local SPOT_LOCAL_NEG_Y_TO_NEG_Z = Rotation.fromEuler(Vector3.new(90, 0, 0))
 
-local function stripLanternCollision(ent: Entity)
-	if ent.Collider ~= nil then
-		ent:Remove(Component.Collider)
+-- Orients VisorSpotLight using LOCAL rotation only (relative to parent player.Avatar),
+-- so Position/LocalPosition stay 100% untouched and zero-drift.
+-- Luduvo SpotLight emits along local -Y; multiplying by +90 deg X maps -Y -> -Z (lookAt forward).
+local function aimSpotLocal(av: Entity, spot: Entity, worldDir: Vector3)
+	if worldDir.Magnitude < 0.01 then
+		return
 	end
+	local localDir = av:ToLocalDirection(worldDir.Unit)
+	if localDir.Magnitude < 0.01 then
+		return
+	end
+	local unit = localDir.Unit
+	local up = if math.abs(unit.Y) > 0.98 then Vector3.new(0, 0, 1) else Vector3.YAxis
+	spot.LocalRotation = Rotation.lookAt(unit, up) * SPOT_LOCAL_NEG_Y_TO_NEG_Z
 end
 
 function Tools.RefreshLanternStats(player: Entity)
 	local lanternLv = PlayerData.GetUpgradeLevel(player, "Lantern")
-	local spotRange, fillRange = getLanternRanges(lanternLv)
+	local spotRange, fillRange = getHeadlampRanges(lanternLv)
 	SentinelAI.SetPlayerLantern(player, lanternOnByPlayer[player] == true, lanternLv)
 
-	local spot = lanternSpotByPlayer[player]
+	local spot = headlampSpotByPlayer[player]
 	if spot and spot:IsAlive() then
 		spot.Light = {
-			LightColor = LANTERN_SPOT_COLOR,
+			LightColor = HEADLAMP_SPOT_COLOR,
 			Intensity = TideConfig.TOOLS.LanternSpotIntensity,
 			Range = spotRange,
 		}
-		spot.SpotCone = { InnerAngle = 0.46, OuterAngle = 0.90 }
+		spot.SpotCone = { InnerAngle = 0.50, OuterAngle = 1.02 }
 	end
-	local fill = lanternFillByPlayer[player]
+	local fill = headlampFillByPlayer[player]
 	if fill and fill:IsAlive() then
 		fill.Light = {
-			LightColor = LANTERN_FILL_COLOR,
+			LightColor = HEADLAMP_FILL_COLOR,
 			Intensity = TideConfig.TOOLS.LanternFillIntensity,
 			Range = fillRange,
 		}
 	end
 end
 
-local function destroyLantern(player: Entity)
-	local root = lanternRootByPlayer[player]
-	if root and root:IsAlive() then
-		root:Destroy()
-	end
-	local spot = lanternSpotByPlayer[player]
+local function destroyHeadlampLights(player: Entity)
+	local spot = headlampSpotByPlayer[player]
 	if spot and spot:IsAlive() then
 		spot:Destroy()
 	end
-	local fill = lanternFillByPlayer[player]
+	local fill = headlampFillByPlayer[player]
 	if fill and fill:IsAlive() then
 		fill:Destroy()
 	end
-	lanternRootByPlayer[player] = nil
-	lanternSpotByPlayer[player] = nil
-	lanternFillByPlayer[player] = nil
+	headlampSpotByPlayer[player] = nil
+	headlampFillByPlayer[player] = nil
 end
 
--- M1 Handheld Lantern (~0.35 x 0.60 x 0.35): brass carry ring, stepped cap, 4 cage ribs,
--- warm quartz core, brass base. Spawned WITHOUT Anchored and WITHOUT Collider so it
--- natively inherits Right Arm's dynamic walk/run/jump transform (per M0 API_NOTES).
-local function buildHandheldLantern(player: Entity, av: Entity, spotRange: number, fillRange: number)
-	destroyLantern(player)
+-- v1.0.9.2: M0-proven server-replicated attachment pattern!
+-- Parents VisorSpotLight and VisorPointLight DIRECTLY to player.Avatar (NO Anchored, NO Collider)
+-- at exact head/visor LocalPosition (0, 1.58, -0.82).
+-- Because they are siblings of DiverHelmet (NOT children of DiverHelmet), hiding DiverHelmet
+-- in first-person can NEVER hide or disable either light!
+local function buildHelmetHeadlamp(player: Entity, av: Entity, spotRange: number, fillRange: number)
+	destroyHeadlampLights(player)
 
-	local rightArm = av:FindDescendant("Right Arm")
-	local holdParent = if rightArm and rightArm:IsAlive() then rightArm else av
-	-- Positioned at the right hand bottom/front so the carry ring meets the hand cleanly
-	local holdLocalPos = if rightArm and rightArm:IsAlive()
-		then Vector3.new(0.0, -1.42, -0.26)
-		else Vector3.new(0.72, 0.10, -0.68)
-
-	local brassColor = Color.new(0.78, 0.56, 0.24)
-
-	-- Brass base (root of the lantern model, object-space brass so texture never swims)
-	local root = World.Spawn({
-		Name = "HandheldLantern_" .. player.Name,
-		Parent = holdParent,
-		Shape = "Box",
-		Size = Vector3.new(0.34, 0.08, 0.34),
-		LocalPosition = holdLocalPos,
-		LocalRotation = Rotation.Identity,
-		ShadowOff = true,
-		Color = brassColor,
-		Material = "WeatheredBrassMoving",
-	})
-	stripLanternCollision(root)
-
-	local function addLanternPart(name: string, size: Vector3, localPos: Vector3, color: Color, mat: string)
-		local part = World.Spawn({
-			Name = name,
-			Parent = root,
-			Shape = "Box",
-			Size = size,
-			LocalPosition = localPos,
-			LocalRotation = Rotation.Identity,
-			ShadowOff = true,
-			Color = color,
-			Material = mat,
-		})
-		stripLanternCollision(part)
-		return part
-	end
-
-	-- Warm amber-gold quartz core
-	addLanternPart("LanternCore", Vector3.new(0.22, 0.32, 0.22), Vector3.new(0, 0.20, 0), Color.new(1.0, 0.80, 0.42), "AmberLantern")
-
-	-- 4 thin brass cage ribs around the core
-	addLanternPart("LanternRib_FL", Vector3.new(0.04, 0.34, 0.04), Vector3.new(-0.14, 0.20, -0.14), brassColor, "WeatheredBrassMoving")
-	addLanternPart("LanternRib_FR", Vector3.new(0.04, 0.34, 0.04), Vector3.new(0.14, 0.20, -0.14), brassColor, "WeatheredBrassMoving")
-	addLanternPart("LanternRib_BL", Vector3.new(0.04, 0.34, 0.04), Vector3.new(-0.14, 0.20, 0.14), brassColor, "WeatheredBrassMoving")
-	addLanternPart("LanternRib_BR", Vector3.new(0.04, 0.34, 0.04), Vector3.new(0.14, 0.20, 0.14), brassColor, "WeatheredBrassMoving")
-
-	-- Stepped brass cap (lower + upper tiers)
-	addLanternPart("LanternCapLower", Vector3.new(0.35, 0.07, 0.35), Vector3.new(0, 0.39, 0), brassColor, "WeatheredBrassMoving")
-	addLanternPart("LanternCapUpper", Vector3.new(0.24, 0.06, 0.24), Vector3.new(0, 0.455, 0), brassColor, "WeatheredBrassMoving")
-
-	-- Brass carry ring gripping into the hand
-	addLanternPart("LanternCarryRing", Vector3.new(0.16, 0.11, 0.05), Vector3.new(0, 0.535, 0), brassColor, "WeatheredBrassMoving")
-
-	-- Warm amber-gold forward SpotLight parented to Avatar (steady aim, no Anchored).
-	-- Luduvo SpotLight emits along local -Y; +84 deg around X aims forward (-Z) tilted 6 deg down.
-	local spot = World.Spawn({
-		Name = "LanternSpotLight_" .. player.Name,
+	-- Primary 360° surrounding PointLight directly on player.Avatar at visor height
+	local fill = World.Spawn({
+		Name = "VisorPointLight_" .. player.Name,
 		Parent = av,
-		LocalPosition = Vector3.new(0.85, 0.35, -0.75),
-		LocalRotation = Rotation.fromEuler(Vector3.new(84, 0, 0)),
-		Size = Vector3.new(0.5, 0.5, 0.5),
+		LocalPosition = VISOR_LOCAL_OFFSET,
+		Size = Vector3.new(0.4, 0.4, 0.4),
 		Light = {
-			LightColor = LANTERN_SPOT_COLOR,
+			LightColor = HEADLAMP_FILL_COLOR,
+			Intensity = TideConfig.TOOLS.LanternFillIntensity,
+			Range = fillRange,
+		},
+		LightShadowOff = true,
+	})
+
+	-- Secondary forward SpotLight directly on player.Avatar at visor height (emits local -Y)
+	local spot = World.Spawn({
+		Name = "VisorSpotLight_" .. player.Name,
+		Parent = av,
+		LocalPosition = VISOR_LOCAL_OFFSET,
+		LocalRotation = DEFAULT_SPOT_LOCAL_ROT,
+		Size = Vector3.new(0.4, 0.4, 0.4),
+		Light = {
+			LightColor = HEADLAMP_SPOT_COLOR,
 			Intensity = TideConfig.TOOLS.LanternSpotIntensity,
 			Range = spotRange,
 		},
 		SpotCone = {
-			InnerAngle = 0.44,
-			OuterAngle = 0.86,
+			InnerAngle = 0.52,
+			OuterAngle = 1.05,
 		},
 		LightShadowOff = true,
 	})
 
-	-- Warm local PointLight fill illuminating immediate footing
-	local fill = World.Spawn({
-		Name = "LanternFillLight_" .. player.Name,
-		Parent = av,
-		LocalPosition = Vector3.new(0.80, 0.20, -0.55),
-		Size = Vector3.new(0.5, 0.5, 0.5),
-		Light = {
-			LightColor = LANTERN_FILL_COLOR,
-			Intensity = TideConfig.TOOLS.LanternFillIntensity,
-			Range = fillRange,
-		},
-		LightShadowOff = true,
-	})
+	headlampSpotByPlayer[player] = spot
+	headlampFillByPlayer[player] = fill
 
-	lanternRootByPlayer[player] = root
-	lanternSpotByPlayer[player] = spot
-	lanternFillByPlayer[player] = fill
+	local aimDir = headlampAimDirByPlayer[player]
+	if aimDir then
+		aimSpotLocal(av, spot, aimDir)
+	end
 
 	print(string.format(
-		"[GlassTide] Handheld Lantern attached to %s (%s, non-anchored, 9 parts)",
+		"[GlassTide] Visor Headlamp attached directly to %s.Avatar (lpos=(%.2f,%.2f,%.2f), spot=%du/%.0f, fill=%du/%.0f, Lv%d)",
 		player.Name,
-		holdParent.Name
+		VISOR_LOCAL_OFFSET.X,
+		VISOR_LOCAL_OFFSET.Y,
+		VISOR_LOCAL_OFFSET.Z,
+		spotRange,
+		TideConfig.TOOLS.LanternSpotIntensity,
+		fillRange,
+		TideConfig.TOOLS.LanternFillIntensity,
+		PlayerData.GetUpgradeLevel(player, "Lantern")
 	))
 end
 
 local function setLantern(player: Entity, enabled: boolean)
 	lanternOnByPlayer[player] = enabled
 	local lanternLv = PlayerData.GetUpgradeLevel(player, "Lantern")
-	local spotRange, fillRange = getLanternRanges(lanternLv)
+	local spotRange, fillRange = getHeadlampRanges(lanternLv)
 	SentinelAI.SetPlayerLantern(player, enabled, lanternLv)
+	DiverHelmet.SetVisorLit(player, enabled)
 
 	if enabled then
 		local av = getAvatar(player)
 		if av then
-			if not lanternRootByPlayer[player] or not lanternRootByPlayer[player]:IsAlive() then
-				buildHandheldLantern(player, av, spotRange, fillRange)
+			local spot = headlampSpotByPlayer[player]
+			if not spot or not spot:IsAlive() then
+				buildHelmetHeadlamp(player, av, spotRange, fillRange)
 			else
 				Tools.RefreshLanternStats(player)
 			end
 		end
 	else
-		destroyLantern(player)
+		destroyHeadlampLights(player)
 	end
 
 	print(string.format(
-		"[GlassTide] Tool [F] Lantern %s for %s (spot=%du, fill=%du, Lv%d)",
+		"[GlassTide] Tool [F] Helmet Headlamp %s for %s (spot=%du, fill=%du, Lv%d)",
 		if enabled then "ON" else "OFF",
 		player.Name,
 		spotRange,
@@ -295,6 +276,34 @@ local function firePulse(player: Entity)
 
 	local origin = av.Position
 	pulseCooldownByPlayer[player] = cooldown
+
+	-- Stage 2 Shadow Stalkers REFLECT [R] Pulse in BLOOD-RED (0 stun -> 10s glitch & camera contortion!)
+	if StageFlow.IsInStage2(player) then
+		local reflectCb = stage2PulseReflectCb
+		local stalkerPos = if reflectCb then reflectCb(origin, pulseRadius + 8.0) else nil
+		if stalkerPos then
+			Net.SendTo(player, TideConfig.Net.Stage2Glitch, {
+				duration = TideConfig.STAGE2_GLITCH_SECONDS,
+				fromX = stalkerPos.X,
+				fromY = stalkerPos.Y + 2.2,
+				fromZ = stalkerPos.Z,
+			})
+			Net.SendTo(player, TideConfig.Net.Stage2SFX, {
+				sfx = "pulse_reflect_glitch",
+				x = 0,
+				y = 0,
+				z = 0,
+				hasPos = false,
+			})
+			Net.SendTo(player, TideConfig.Net.Alert, {
+				text = "PULSE REFLECTED! IT'S IN YOUR HEAD!",
+				kind = "danger",
+			})
+			print(string.format("[GlassTide] Tool [R] REFLECTED by Shadow Stalker onto %s -> 10.0s RED GLITCH!", player.Name))
+			pushToolState(player, true)
+			return
+		end
+	end
 
 	Net.SendAll(TideConfig.Net.PulseFX, {
 		originX = origin.X,
@@ -325,53 +334,136 @@ local function firePulse(player: Entity)
 	pushToolState(player, true)
 end
 
+local function isGrappleAnchor(ent: Entity?): boolean
+	local cur = ent
+	local depth = 0
+	while cur and cur:IsAlive() and depth < 4 do
+		local n = cur.Name or ""
+		if string.sub(n, 1, 12) == "GrappleRing_" or string.sub(n, 1, 14) == "ChimneyAnchor_" then
+			return true
+		end
+		local par = cur.Parent
+		cur = if typeof(par) == "Entity" then par :: Entity else nil
+		depth += 1
+	end
+	return false
+end
+
+local function isIgnoredForGrapple(ent: Entity?, ownAvatar: Entity): boolean
+	if not ent or not ent:IsAlive() then
+		return true
+	end
+	local cur: Entity? = ent
+	local depth = 0
+	while cur and cur:IsAlive() and depth < 5 do
+		if cur == ownAvatar then
+			return true
+		end
+		local n = cur.Name or ""
+		if n == TideConfig.WATER_ENTITY_NAME
+			or n == "OceanDecor"
+			or string.sub(n, 1, 16) == "HandheldLantern_"
+			or string.sub(n, 1, 7) == "Lantern"
+			or string.sub(n, 1, 10) == "QuartzCore"
+			or string.sub(n, 1, 14) == "BrassAstrolabe"
+			or string.sub(n, 1, 14) == "HorologistHeart"
+			or string.sub(n, 1, 11) == "AbyssalCore"
+			or string.find(n, "Aura", 1, true)
+			or string.find(n, "Beam", 1, true)
+			or string.find(n, "Tip", 1, true)
+			or string.find(n, "Shardlet", 1, true)
+			or string.find(n, "Needle", 1, true)
+		then
+			return true
+		end
+		local par = cur.Parent
+		cur = if typeof(par) == "Entity" then par :: Entity else nil
+		depth += 1
+	end
+	return false
+end
+
+local function raycastWallOnly(origin: Vector3, dir: Vector3, maxDist: number, av: Entity): (Vector3?, Vector3?, boolean, string)
+	local hits = Physics.RaycastAll(origin, dir, maxDist, { Exclude = { av } })
+	local closestPos: Vector3? = nil
+	local closestNorm: Vector3? = nil
+	local closestEnt: Entity? = nil
+	local closestDist = math.huge
+	for _, h in hits do
+		if h.Entity and isIgnoredForGrapple(h.Entity, av) then
+			continue
+		end
+		if h.Position and h.Distance < closestDist then
+			closestDist = h.Distance
+			closestPos = h.Position
+			closestNorm = h.Normal
+			closestEnt = h.Entity
+		end
+	end
+	if closestPos == nil or closestNorm == nil then
+		return nil, nil, false, "open_air"
+	end
+	local hitP = closestPos :: Vector3
+	local hitN = closestNorm :: Vector3
+	local anchor = isGrappleAnchor(closestEnt)
+	local valid = anchor or math.abs(hitN.Y) < 0.45
+	return hitP, hitN, valid, if closestEnt then (closestEnt.Name or "") else ""
+end
+
 local function fireGrapple(player: Entity, data: { hitX: number, hitY: number, hitZ: number, hasHit: boolean })
 	local rem = grappleCooldownByPlayer[player] or 0
 	if rem > 0.05 then
 		return
 	end
 	local av = getAvatar(player)
-	if not av or not av.Position then
+	local startPos = if av then av.Position else nil
+	if not av or not startPos then
 		return
 	end
 
 	local grappleLv = PlayerData.GetUpgradeLevel(player, "Grapple")
 	local maxRange, cooldown = TideConfig.GetGrappleStats(grappleLv)
 
-	local startPos = av.Position
+	local rayOrigin = Vector3.new(startPos.X, startPos.Y + 1.5, startPos.Z)
 	local anchorPos: Vector3? = nil
+	local rejectReason: string? = nil
 
 	if data.hasHit then
 		local candidate = Vector3.new(data.hitX, data.hitY, data.hitZ)
 		local dist = distance3(startPos, candidate)
-		if dist >= 3.0 and dist <= (maxRange + 3.0) then
-			anchorPos = candidate
+		if dist >= 2.0 and dist <= (maxRange + 3.0) then
+			local delta = candidate - rayOrigin
+			local dLen = delta.Magnitude
+			if dLen > 0.1 then
+				local hitPos, hitNorm, isWall, hitName = raycastWallOnly(rayOrigin, delta / dLen, dLen + 2.5, av)
+				if hitPos and isWall then
+					anchorPos = hitPos
+				else
+					rejectReason = string.format("non-wall (%s, normalY=%s)", hitName, hitNorm and string.format("%.2f", hitNorm.Y) or "nil")
+				end
+			end
+		else
+			rejectReason = string.format("range %.1f > %.1f", dist, maxRange)
 		end
-	end
-
-	if not anchorPos then
+	else
 		local fwd = av:ToGlobalDirection(Vector3.new(0, 0, -1))
-		local water = World.FindDescendant(TideConfig.WATER_ENTITY_NAME)
-		local exclude: { Entity } = {}
-		table.insert(exclude, av)
-		if water then
-			table.insert(exclude, water)
-		end
-		local rayOrigin = Vector3.new(startPos.X, startPos.Y + 1.5, startPos.Z)
-		local hit = Physics.Raycast(rayOrigin, fwd, maxRange, {
-			Exclude = exclude,
-		})
-		if hit and hit.Position then
-			anchorPos = hit.Position
+		local hitPos, hitNorm, isWall, hitName = raycastWallOnly(rayOrigin, fwd, maxRange, av)
+		if hitPos and isWall then
+			anchorPos = hitPos
+		else
+			rejectReason = string.format("non-wall (%s, normalY=%s)", hitName, hitNorm and string.format("%.2f", hitNorm.Y) or "nil")
 		end
 	end
 
 	if not anchorPos then
-		print(string.format("[GlassTide] Tool [G] Brass Grapple missed for %s (no solid anchor within %du)", player.Name, maxRange))
+		-- Anti-spam 0.5s delay ONLY — do NOT burn the full grapple cooldown on rejected floor/air shots!
+		grappleCooldownByPlayer[player] = 0.5
+		print(string.format("[GlassTide] Tool [G] Brass Grapple REJECTED for %s (%s)", player.Name, rejectReason or "no wall"))
 		Net.SendTo(player, TideConfig.Net.Alert, {
-			text = "GRAPPLE — NO ANCHOR IN RANGE",
+			text = "WALLS ONLY",
 			kind = "info",
 		})
+		pushToolState(player, true)
 		return
 	end
 
@@ -444,7 +536,7 @@ end
 -- Diegetic warning: the beam stutters as the Sentinel approaches.
 -- Kept below 3 flashes per second (photosensitivity).
 local function updateLanternFlicker(player: Entity, clock: number)
-	local spot = lanternSpotByPlayer[player]
+	local spot = headlampSpotByPlayer[player]
 	local av = getAvatar(player)
 	if not spot or not spot:IsAlive() or not av or not av.Position then
 		flickeringByPlayer[player] = nil
@@ -466,16 +558,103 @@ local function updateLanternFlicker(player: Entity, clock: number)
 	local closeness = 1 - dist / radius
 	local wave = 0.5 + 0.5 * math.sin(clock * 11) * math.sin(clock * 7)
 	local factor = 1 - math.min(0.5, 0.2 + closeness * 0.5) * wave
-	local spotRange = getLanternRanges(PlayerData.GetUpgradeLevel(player, "Lantern"))
+	local spotRange, fillRange = getHeadlampRanges(PlayerData.GetUpgradeLevel(player, "Lantern"))
 	spot.Light = {
-		LightColor = LANTERN_SPOT_COLOR,
+		LightColor = HEADLAMP_SPOT_COLOR,
 		Intensity = TideConfig.TOOLS.LanternSpotIntensity * factor,
 		Range = spotRange,
 	}
+	local fill = headlampFillByPlayer[player]
+	if fill and fill:IsAlive() then
+		fill.Light = {
+			LightColor = HEADLAMP_FILL_COLOR,
+			Intensity = TideConfig.TOOLS.LanternFillIntensity * (0.35 + 0.65 * factor),
+			Range = fillRange,
+		}
+	end
 end
 
 function Tools.IsLanternOn(player: Entity): boolean
 	return lanternOnByPlayer[player] == true
+end
+
+function Tools.SetToolsLocked(player: Entity, locked: boolean)
+	toolsLockedByPlayer[player] = locked
+	if locked and lanternOnByPlayer[player] then
+		lanternOnByPlayer[player] = false
+		DiverHelmet.SetVisorLit(player, false)
+		destroyHeadlampLights(player)
+	end
+	pushToolState(player, true)
+end
+
+function Tools.GetLampOverheatRemaining(player: Entity): number
+	return math.max(0, lampOverheatByPlayer[player] or 0)
+end
+
+-- v1.3.1 Monster Light-Overheat Penalty:
+-- Continuous exposure to a Shadow Stalker (2.0s warn flicker -> 3.5s burnout -> 9.0s forced shutoff!)
+function Tools.ReportHeadlampStalkerExposure(player: Entity, exposed: boolean, dt: number)
+	local oh = lampOverheatByPlayer[player] or 0
+	if oh > 0 then
+		return
+	end
+	if not lanternOnByPlayer[player] or not exposed then
+		local prev = lampStressByPlayer[player] or 0
+		if prev > 0 then
+			lampStressByPlayer[player] = math.max(0, prev - dt * 0.9)
+			if prev >= TideConfig.LANTERN_OVERHEAT_WARN and lampStressByPlayer[player] < TideConfig.LANTERN_OVERHEAT_WARN then
+				Tools.RefreshLanternStats(player)
+			end
+		end
+		return
+	end
+
+	local stress = (lampStressByPlayer[player] or 0) + dt
+	lampStressByPlayer[player] = stress
+	local spot = headlampSpotByPlayer[player]
+	local fill = headlampFillByPlayer[player]
+	local spotRange, fillRange = getHeadlampRanges(PlayerData.GetUpgradeLevel(player, "Lantern"))
+
+	if stress >= TideConfig.LANTERN_OVERHEAT_TRIGGER then
+		-- BURNOUT SHUTOFF: force headlamp OFF for 9.0 seconds!
+		lampStressByPlayer[player] = 0
+		lampOverheatByPlayer[player] = TideConfig.LANTERN_OVERHEAT_COOLDOWN
+		lanternOnByPlayer[player] = false
+		DiverHelmet.SetVisorLit(player, false)
+		destroyHeadlampLights(player)
+		Net.SendTo(player, TideConfig.Net.Stage2SFX, { sfx = "pulse_reflect_glitch", x = 0, y = 0, z = 0, hasPos = false })
+		Net.SendTo(player, TideConfig.Net.Alert, { text = "HEADLAMP BURNED OUT — 9s COOLDOWN!", kind = "danger" })
+		print(string.format("[GlassTide] Headlamp OVERHEAT SHUTOFF for %s (stress=%.2fs -> locked %.1fs)", player.Name, stress, TideConfig.LANTERN_OVERHEAT_COOLDOWN))
+		pushToolState(player, true)
+	elseif stress >= TideConfig.LANTERN_OVERHEAT_WARN then
+		-- WARNING FLICKER (2.0s .. 3.5s)
+		local now = os.clock()
+		if now - (lastOverheatWarnByPlayer[player] or -10) >= 2.2 then
+			lastOverheatWarnByPlayer[player] = now
+			Net.SendTo(player, TideConfig.Net.Alert, { text = "LAMP OVERLOADING!", kind = "bell1" })
+			print(string.format("[GlassTide] Headlamp OVERLOAD FLICKER for %s (stress=%.2fs)", player.Name, stress))
+		end
+		local flick = if (math.floor(now * 24) % 2 == 0) then 0.15 else 1.25
+		if spot and spot:IsAlive() then
+			spot.Light = { LightColor = HEADLAMP_SPOT_COLOR, Intensity = TideConfig.TOOLS.LanternSpotIntensity * flick, Range = spotRange }
+		end
+		if fill and fill:IsAlive() then
+			fill.Light = { LightColor = HEADLAMP_FILL_COLOR, Intensity = TideConfig.TOOLS.LanternFillIntensity * flick, Range = fillRange }
+		end
+	end
+end
+
+function Tools.GetHeadlampAimDir(player: Entity): Vector3
+	local aim = headlampAimDirByPlayer[player]
+	if aim and aim.Magnitude > 0.01 then
+		return aim.Unit
+	end
+	local av = getAvatar(player)
+	if av then
+		return av:ToGlobalDirection(Vector3.new(0, 0, -1))
+	end
+	return Vector3.new(0, 0, -1)
 end
 
 function Tools.Init()
@@ -488,7 +667,21 @@ function Tools.Init()
 		if not MatchFlow.CanUseGameplayInputs(player) then
 			return
 		end
+		if toolsLockedByPlayer[player] and (data.tool == "lantern" or data.tool == "pulse") then
+			Net.SendTo(player, TideConfig.Net.Alert, {
+				text = "POWER DEAD — SPRINT [SHIFT]!",
+				kind = "danger",
+			})
+			return
+		end
 		if data.tool == "lantern" then
+			if (lampOverheatByPlayer[player] or 0) > 0.05 then
+				Net.SendTo(player, TideConfig.Net.Alert, {
+					text = string.format("HEADLAMP COOLING (%.0fs)", math.ceil(lampOverheatByPlayer[player] or 0)),
+					kind = "danger",
+				})
+				return
+			end
 			setLantern(player, not (lanternOnByPlayer[player] == true))
 		elseif data.tool == "pulse" then
 			firePulse(player)
@@ -497,14 +690,39 @@ function Tools.Init()
 		end
 	end)
 
+	DiverHelmet.OnEquipped(function(player: Entity, _visor: Entity)
+		if lanternOnByPlayer[player] then
+			local av = getAvatar(player)
+			if av then
+				local sR, fR = getHeadlampRanges(PlayerData.GetUpgradeLevel(player, "Lantern"))
+				buildHelmetHeadlamp(player, av, sR, fR)
+			end
+		end
+	end)
+
+	Net.On(TideConfig.Net.HeadlampAim, function(player: Entity, data)
+		local dir = Vector3.new(data.dirX, data.dirY, data.dirZ)
+		if dir.Magnitude < 0.01 then
+			return
+		end
+		local unit = dir.Unit
+		headlampAimDirByPlayer[player] = unit
+		local av = getAvatar(player)
+		local spot = headlampSpotByPlayer[player]
+		if av and spot and spot:IsAlive() then
+			aimSpotLocal(av, spot, unit)
+		end
+	end)
+
 	Component.User.Removed:Connect(function(player: Entity)
-		destroyLantern(player)
+		destroyHeadlampLights(player)
 		lanternOnByPlayer[player] = nil
+		headlampAimDirByPlayer[player] = nil
 		flickeringByPlayer[player] = nil
 		savedWalkSpeedForShop[player] = nil
 	end)
 
-	print("[GlassTide] Tools initialized ([F] Handheld Lantern, [R] Resonance Pulse, [G] Brass Grapple — upgrade scaling enabled)")
+	print("[GlassTide] Tools initialized ([F] Helmet Visor Headlamp, [R] Resonance Pulse, [G] Brass Grapple — upgrade scaling enabled)")
 
 	task.spawn(function()
 		local clock = 0
@@ -520,6 +738,15 @@ function Tools.Init()
 					continue
 				end
 
+				local oh = lampOverheatByPlayer[player]
+				if oh and oh > 0 then
+					local nextOh = math.max(0, oh - dt)
+					lampOverheatByPlayer[player] = if nextOh <= 0 then nil else nextOh
+					if nextOh <= 0 then
+						Net.SendTo(player, TideConfig.Net.Alert, { text = "HEADLAMP RECOVERED [F]", kind = "info" })
+						print(string.format("[GlassTide] Headlamp OVERHEAT RECOVERED for %s", player.Name))
+					end
+				end
 				local pCd = pulseCooldownByPlayer[player]
 				if pCd and pCd > 0 then
 					pulseCooldownByPlayer[player] = math.max(0, pCd - dt)
@@ -529,20 +756,23 @@ function Tools.Init()
 					grappleCooldownByPlayer[player] = math.max(0, gCd - dt)
 				end
 
-				-- Keep handheld lantern cleanly attached (no floating world-space updates needed)
+				-- Keep helmet visor headlamp lights attached & oriented toward camera look direction
 				if lanternOnByPlayer[player] then
-					local root = lanternRootByPlayer[player]
-					if not root or not root:IsAlive() then
+					local spot = headlampSpotByPlayer[player]
+					if not spot or not spot:IsAlive() then
 						local av = getAvatar(player)
 						if av then
 							local lv = PlayerData.GetUpgradeLevel(player, "Lantern")
-							local sR, fR = getLanternRanges(lv)
-							buildHandheldLantern(player, av, sR, fR)
+							local sR, fR = getHeadlampRanges(lv)
+							buildHelmetHeadlamp(player, av, sR, fR)
+						end
+					else
+						local av = getAvatar(player)
+						local aimDir = headlampAimDirByPlayer[player]
+						if av and aimDir then
+							aimSpotLocal(av, spot, aimDir)
 						end
 					end
-				end
-
-				if lanternOnByPlayer[player] then
 					updateLanternFlicker(player, clock)
 				end
 

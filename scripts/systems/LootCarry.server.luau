@@ -7,6 +7,7 @@ local TideConfig = require("../shared/TideConfig")
 local PlayerData = require("./PlayerData.server")
 local Beacons = require("./Beacons.server")
 local MatchFlow = require("./MatchFlow.server")
+local StageFlow = require("./StageFlow.server")
 
 local LootCarry = {}
 
@@ -14,6 +15,7 @@ type RelicRecord = {
 	name: string,
 	spec: TideConfig.RelicSpec,
 	entity: Entity,
+	origParent: Entity?,
 	spawnPos: Vector3,
 	spawnRot: Rotation,
 	restPos: Vector3,
@@ -115,6 +117,49 @@ local function disableSolidCollisionTree(root: Entity)
 	end
 end
 
+-- v1.2.2 Zero-Lag Static Carry: attaches carried relic directly to player.Avatar WITHOUT Anchored,
+-- WITHOUT Body, and WITHOUT Collider (badColliders = 0) so it inherits client-predicted Avatar
+-- transforms natively with 0.0000u backward drift!
+local function attachCarriedToAvatar(root: Entity, av: Entity, spec: TideConfig.RelicSpec)
+	local function prep(ent: Entity)
+		if not ent:IsAlive() then
+			return
+		end
+		if ent.Collider ~= nil then
+			ent:Remove(Component.Collider)
+		end
+		if ent.Body ~= nil then
+			ent:Remove(Component.Body)
+		end
+		if ent.Anchored ~= nil then
+			ent.Anchored = false
+		end
+		if ent.Shape ~= nil then
+			ent.ShadowOff = true
+		end
+	end
+	prep(root)
+	for _, desc in root:Descendants() do
+		prep(desc)
+	end
+	root.Parent = av
+	root.LocalPosition = Vector3.new(0, spec.carryUpOffset, -spec.carryForwardOffset)
+	root.LocalRotation = Rotation.Identity
+end
+
+local function detachCarriedToWorld(rec: RelicRecord, pos: Vector3, rot: Rotation)
+	if not rec.entity:IsAlive() then
+		return
+	end
+	local worldParent = rec.origParent or World.FindDescendant("GlassTideArena")
+	if worldParent and worldParent:IsAlive() then
+		rec.entity.Parent = worldParent
+	end
+	disableSolidCollisionTree(rec.entity)
+	rec.entity.Rotation = rot
+	rec.entity.Position = pos
+end
+
 local function registerRelics()
 	local totalFound = 0
 	local qCount = 0
@@ -126,10 +171,12 @@ local function registerRelics()
 		local ent = World.FindDescendant(spec.name)
 		if ent and ent.Position then
 			disableSolidCollisionTree(ent)
+			local par = ent.Parent
 			relics[spec.name] = {
 				name = spec.name,
 				spec = spec,
 				entity = ent,
+				origParent = if typeof(par) == "Entity" then (par :: Entity) else nil,
 				spawnPos = ent.Position,
 				spawnRot = ent.Rotation or Rotation.Identity,
 				restPos = ent.Position,
@@ -275,6 +322,14 @@ function LootCarry.IsCarrying(player: Entity): boolean
 	return carryingByPlayer[player] ~= nil
 end
 
+function LootCarry.GetCarriedSpec(player: Entity): TideConfig.RelicSpec?
+	local name = carryingByPlayer[player]
+	if name and relics[name] then
+		return relics[name].spec
+	end
+	return nil
+end
+
 function LootCarry.DropRelic(player: Entity, dropPos: Vector3?): boolean
 	local relicName = carryingByPlayer[player]
 	if not relicName then
@@ -298,9 +353,7 @@ function LootCarry.DropRelic(player: Entity, dropPos: Vector3?): boolean
 			end
 		end
 		rec.restPos = finalPos
-		disableSolidCollisionTree(rec.entity)
-		rec.entity.Rotation = rec.spawnRot
-		rec.entity.Position = finalPos
+		detachCarriedToWorld(rec, finalPos, rec.spawnRot)
 		rec.entity.Visible = true
 		print(string.format("[GlassTide] Drop: %s dropped %s at (%.1f, %.1f, %.1f)", player.Name, relicName, finalPos.X, finalPos.Y, finalPos.Z))
 	end
@@ -337,7 +390,7 @@ local function tryPickup(player: Entity): boolean
 
 	nearest.carrier = player
 	carryingByPlayer[player] = nearest.name
-	disableSolidCollisionTree(nearest.entity)
+	attachCarriedToAvatar(nearest.entity, char, nearest.spec)
 	nearest.entity.Visible = true
 
 	applyCarrySpeed(player, true, nearest.spec)
@@ -352,6 +405,25 @@ local function tryPickup(player: Entity): boolean
 	return true
 end
 
+local function broadcastPortalLockState(announceUnlock: boolean?)
+	local delivered = 0
+	local required = #TideConfig.RELIC_SPECS
+	for _, rec in relics do
+		if rec.delivered then
+			delivered += 1
+		end
+	end
+	local unlocked = (required > 0 and delivered >= required)
+	if unlocked ~= StageFlow.IsPortalUnlocked() then
+		StageFlow.SetPortalUnlocked(unlocked, announceUnlock == true)
+	end
+	Net.SendAll(TideConfig.Net.PortalLockState, {
+		unlocked = unlocked,
+		delivered = delivered,
+		required = required,
+	})
+end
+
 local function deliverRelic(player: Entity, rec: RelicRecord)
 	carryingByPlayer[player] = nil
 	applyCarrySpeed(player, false, nil)
@@ -359,10 +431,12 @@ local function deliverRelic(player: Entity, rec: RelicRecord)
 	rec.carrier = nil
 	rec.delivered = true
 	if rec.entity:IsAlive() then
-		rec.entity.Trigger = true
+		detachCarriedToWorld(rec, Vector3.new(rec.spawnPos.X, -50, rec.spawnPos.Z), rec.spawnRot)
 		rec.entity.Visible = false
-		rec.entity.Position = Vector3.new(rec.spawnPos.X, -50, rec.spawnPos.Z)
 	end
+
+	-- Portal unlocks ONLY when ALL Stage 1 relics are delivered to DockDeliveryPad!
+	broadcastPortalLockState(true)
 
 	local reward, nextShards, totalExt = MatchFlow.OnRelicDelivered(player, rec.spec)
 
@@ -393,14 +467,14 @@ function LootCarry.RespawnAllRelics()
 		rec.delivered = false
 		rec.restPos = rec.spawnPos
 		if rec.entity:IsAlive() then
-			disableSolidCollisionTree(rec.entity)
-			rec.entity.Rotation = rec.spawnRot
-			rec.entity.Position = rec.spawnPos
+			detachCarriedToWorld(rec, rec.spawnPos, rec.spawnRot)
 			rec.entity.Visible = true
 		end
 	end
 
-	print(string.format("[GlassTide] All %d relics respawned for new EBB cycle", #TideConfig.RELIC_SPECS))
+	StageFlow.SetPortalUnlocked(false, false)
+	broadcastPortalLockState(false)
+	print(string.format("[GlassTide] All %d relics respawned for new EBB cycle (portal chained & locked)", #TideConfig.RELIC_SPECS))
 	for _, player in Players.All() do
 		sendLootState(player, true)
 	end
@@ -423,6 +497,17 @@ function LootCarry.Init()
 	started = true
 
 	registerRelics()
+	StageFlow.SetPortalUnlocked(false, false)
+	broadcastPortalLockState(false)
+
+	Component.User.Added:Connect(function(player: Entity)
+		task.spawn(function()
+			task.wait(0.6)
+			if player:IsAlive() then
+				broadcastPortalLockState(false)
+			end
+		end)
+	end)
 
 	-- Disconnect while carrying: cleanly return relic to world so teammates can still grab it
 	Component.User.Removed:Connect(function(player: Entity)
@@ -434,15 +519,14 @@ function LootCarry.Init()
 			if rec then
 				rec.carrier = nil
 				if rec.entity:IsAlive() then
-					disableSolidCollisionTree(rec.entity)
-					rec.entity.Visible = true
 					local curPos = rec.entity.Position or rec.spawnPos
 					if curPos.Y < -10 then
 						rec.restPos = rec.spawnPos
 					else
 						rec.restPos = curPos
 					end
-					rec.entity.Position = rec.restPos
+					detachCarriedToWorld(rec, rec.restPos, rec.spawnRot)
+					rec.entity.Visible = true
 				end
 				print(string.format("[GlassTide] Disconnect while carrying: %s returned %s to world at %s",
 					player.Name, rec.name, tostring(rec.restPos)))
@@ -476,7 +560,7 @@ function LootCarry.Init()
 	task.spawn(function()
 		local elapsed = 0
 		while true do
-			local dt = task.wait(0.05)
+			local dt = task.wait(0.02)
 			if dt <= 0 then
 				continue
 			end
@@ -490,14 +574,14 @@ function LootCarry.Init()
 						print(string.format("[GlassTide] D13 OOB rescue: %s returned to pedestal", rec.name))
 					end
 					local bobY = math.sin(elapsed * 2.1 + rec.phaseOffset) * 0.30
-					local yawDeg = (elapsed * 28 + rec.phaseOffset * 57) % 360
-					local tilt = if rec.spec.tier == "BrassAstrolabe" then 10 else 16
+					local yawDeg = (elapsed * 32 + rec.phaseOffset * 57) % 360
+					local tilt = if rec.spec.tier == "BrassAstrolabe" then 10 else 6
 					rec.entity.Position = Vector3.new(rec.restPos.X, rec.restPos.Y + bobY, rec.restPos.Z)
-					rec.entity.Rotation = Rotation.fromEuler(Vector3.new(tilt, yawDeg, tilt))
+					rec.entity.Rotation = Rotation.fromEuler(Vector3.new(tilt, yawDeg, tilt * 0.6))
 				end
 			end
 
-			-- Update carried relics clearly in front of / above carrier & check delivery pad
+			-- Carried relics inherit player.Avatar transform natively (0.0000u lag!); check delivery pad!
 			for player, relicName in table.clone(carryingByPlayer) do
 				local char = getCharacterEntity(player)
 				local rec = relics[relicName]
@@ -505,20 +589,13 @@ function LootCarry.Init()
 					if rec then
 						rec.carrier = nil
 						if rec.entity:IsAlive() then
-							disableSolidCollisionTree(rec.entity)
+							detachCarriedToWorld(rec, rec.spawnPos, rec.spawnRot)
 						end
 					end
 					carryingByPlayer[player] = nil
 					baseWalkSpeedByPlayer[player] = nil
 				elseif rec and rec.entity:IsAlive() then
-					local p = char.Position
-					local fwd = getForwardVector(char)
-					rec.entity.Position = Vector3.new(
-						p.X + fwd.X * rec.spec.carryForwardOffset,
-						p.Y + rec.spec.carryUpOffset,
-						p.Z + fwd.Z * rec.spec.carryForwardOffset
-					)
-					if isOnDeliveryPad(p) then
+					if isOnDeliveryPad(char.Position) then
 						deliverRelic(player, rec)
 					end
 				end

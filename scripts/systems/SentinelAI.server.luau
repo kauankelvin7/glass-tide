@@ -7,6 +7,8 @@
 
 local TideConfig = require("../shared/TideConfig")
 local LootCarry = require("./LootCarry.server")
+local StageFlow = require("./StageFlow.server")
+local MonsterNav = require("./MonsterNav.server")
 
 local SentinelAI = {}
 
@@ -35,9 +37,12 @@ local chaseSpeedMultiplier = 1.0
 local lanternByPlayer: { [Entity]: boolean } = {}
 local lanternLevelByPlayer: { [Entity]: number } = {}
 local strikeCooldownByPlayer: { [Entity]: number } = {}
+local respawningByPlayer: { [Entity]: boolean } = {}
 local lastSpottedAlert: { [Entity]: number } = {}
+local lastChasedByPlayer: { [Entity]: boolean } = {}
 
 local SPOTTED_ALERT_COOLDOWN = 8.0
+local CLOSE_CHASE_PANIC_RADIUS = 28.0
 
 local WAYPOINTS_BY_ID: { [string]: { Vector3 } } = {
 	CoralSentinel_1 = {
@@ -101,11 +106,36 @@ local function applyVisualMood(inst: SentinelInstance, stunned: boolean)
 	end
 end
 
+local function broadcastStunState(inst: SentinelInstance, stunned: boolean)
+	Net.SendAll(TideConfig.Net.SentinelStunState, {
+		sentinelId = inst.id,
+		stunned = stunned,
+		x = inst.basePos.X,
+		y = inst.basePos.Y,
+		z = inst.basePos.Z,
+	})
+end
+
 local function setState(inst: SentinelInstance, nextState: SentinelState)
 	if inst.state ~= nextState then
+		local wasStunned = (inst.state == "STUNNED")
+		local nowStunned = (nextState == "STUNNED")
 		print(string.format("[GlassTide] %s state: %s -> %s", inst.id, inst.state, nextState))
 		inst.state = nextState
-		applyVisualMood(inst, nextState == "STUNNED")
+		applyVisualMood(inst, nowStunned)
+		if wasStunned ~= nowStunned then
+			broadcastStunState(inst, nowStunned)
+		end
+	end
+end
+
+function SentinelAI.ClearAllStuns()
+	for _, id in instanceOrder do
+		local inst = instances[id]
+		if inst and inst.state == "STUNNED" then
+			inst.stunRemaining = 0
+			setState(inst, "PATROL")
+		end
 	end
 end
 
@@ -258,9 +288,12 @@ local function findChaseTarget(sentinelPos: Vector3): Entity?
 	local bestPlayer: Entity? = nil
 	local bestDist = math.huge
 	for _, player in Players.All() do
+		if StageFlow.IsInStage2(player) then
+			continue
+		end
 		local av = getPlayerAvatar(player)
-		if av and av.Position and isInSentinelArena(av.Position) then
-			-- D14: shared per-player escape grace blocks ALL Sentinels
+		if av and av.Position and isInSentinelArena(av.Position) and not respawningByPlayer[player] then
+			-- Post-respawn spawn protection blocks ALL Sentinels
 			local grace = strikeCooldownByPlayer[player] or 0
 			if grace <= 0 then
 				local detectRadius = TideConfig.SENTINEL.DetectRadius
@@ -294,50 +327,58 @@ local function warnSpotted(player: Entity)
 	})
 end
 
-local function performStrike(inst: SentinelInstance, player: Entity, sentinelPos: Vector3)
+local function performStrike(inst: SentinelInstance, player: Entity, _sentinelPos: Vector3)
+	if respawningByPlayer[player] then
+		return
+	end
 	local av = getPlayerAvatar(player)
 	if not av or not av.Position then
 		return
 	end
-	local p = av.Position
-	local dx = p.X - sentinelPos.X
-	local dz = p.Z - sentinelPos.Z
-	local len = math.sqrt(dx * dx + dz * dz)
-	if len < 0.01 then
-		dx, dz, len = 0, -1, 1
-	end
-	local nx = dx / len
-	local nz = dz / len
 
-	local desired = Vector3.new(
-		p.X + nx * TideConfig.SENTINEL.KnockbackDistance,
-		p.Y + 2.5,
-		p.Z + nz * TideConfig.SENTINEL.KnockbackDistance
-	)
-	local groundHit = Physics.Raycast(desired, Vector3.new(0, -1, 0), 12.0, {
-		Exclude = { av },
-	})
-	local safePos: Vector3
-	if groundHit and groundHit.Position then
-		safePos = Vector3.new(groundHit.Position.X, groundHit.Position.Y + 3.0, groundHit.Position.Z)
-	else
-		safePos = Vector3.new(p.X + nx * 4.5, p.Y + 1.5, p.Z + nz * 4.5)
-	end
-
-	av:MoveTo(safePos)
+	-- v1.0.7 Lethal Instant-Kill Strike: drop relic cleanly in-world, freeze briefly, respawn on Dock!
+	respawningByPlayer[player] = true
 	local dropped = LootCarry.ForceDrop(player)
-	-- D14: 3.5s grace is per player and blocks strikes from ALL Sentinels
-	strikeCooldownByPlayer[player] = TideConfig.SENTINEL.StrikeGraceCooldown
+	local respawnDelay = TideConfig.PLAYER_RESPAWN_DELAY
+	strikeCooldownByPlayer[player] = respawnDelay + TideConfig.SPAWN_PROTECT_SECONDS
 	inst.targetPlayer = nil
 	setState(inst, "PATROL")
 
-	print(string.format("[GlassTide] %s STRUCK %s (relicDropped=%s, 3.5s multi-sentinel grace active)", inst.id, player.Name, tostring(dropped)))
+	if av.Locomotion ~= nil then
+		av.Locomotion = { WalkSpeed = 0 }
+	end
+
+	print(string.format(
+		"[GlassTide] LETHAL STRIKE: %s KILLED %s (relicDropped=%s, respawning on Dock in %.1fs + %.1fs spawn protect)",
+		inst.id,
+		player.Name,
+		tostring(dropped),
+		respawnDelay,
+		TideConfig.SPAWN_PROTECT_SECONDS
+	))
+	Net.SendTo(player, TideConfig.Net.PlayerDeath, {
+		reason = "sentinel",
+		duration = respawnDelay,
+	})
 	Net.SendTo(player, TideConfig.Net.Alert, {
 		text = if dropped
-			then "STRUCK BY CORAL SENTINEL — RELIC DROPPED"
-			else "STRUCK BY CORAL SENTINEL — ESCAPE!",
+			then "SLAIN BY CORAL SENTINEL — RELIC DROPPED"
+			else "SLAIN BY CORAL SENTINEL",
 		kind = "danger",
 	})
+
+	task.spawn(function()
+		task.wait(respawnDelay)
+		respawningByPlayer[player] = nil
+		local liveAv = getPlayerAvatar(player)
+		if liveAv then
+			liveAv:MoveTo(TideConfig.DOCK_SPAWN_POS)
+			if liveAv.Locomotion ~= nil then
+				liveAv.Locomotion = { WalkSpeed = 16 }
+			end
+			print(string.format("[GlassTide] Respawned %s on Keeper's Dock (%.1fs spawn protection)", player.Name, TideConfig.SPAWN_PROTECT_SECONDS))
+		end
+	end)
 end
 
 local function findSentinelChild(root: Entity, prefix: string): Entity?
@@ -349,7 +390,10 @@ local function findSentinelChild(root: Entity, prefix: string): Entity?
 	return nil
 end
 
-local function stepInstance(inst: SentinelInstance, elapsed: number, dt: number)
+local SENTINEL_BODY_RADIUS = 1.8
+
+local function stepInstance(inst: SentinelInstance, elapsed: number, rawDt: number)
+	local dt = math.min(rawDt, 0.05) -- clamp dt so frame hitches can never tunnel through a thin wall
 	local cur = inst.entity
 	if not cur or not cur:IsAlive() then
 		return
@@ -416,14 +460,30 @@ local function stepInstance(inst: SentinelInstance, elapsed: number, dt: number)
 	local dz = goalPos.Z - inst.basePos.Z
 	local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
 	if dist > 0.05 then
-		local step = math.min(dist, moveSpeed * dt)
-		local inv = step / dist
-		inst.basePos = Vector3.new(inst.basePos.X + dx * inv, inst.basePos.Y + dy * inv, inst.basePos.Z + dz * inv)
-
 		local horiz = math.sqrt(dx * dx + dz * dz)
+		local nextPos = inst.basePos
 		if horiz > 0.05 then
-			cur.Rotation = Rotation.lookAt(Vector3.new(dx / horiz, 0, dz / horiz), Vector3.YAxis)
+			local hDir = Vector3.new(dx / horiz, 0, dz / horiz)
+			local hStep = math.min(horiz, moveSpeed * dt)
+			local moved, sweptPos, chosenDir = MonsterNav.TryMoveHorizontal(
+				cur,
+				inst.basePos,
+				hDir,
+				hStep,
+				SENTINEL_BODY_RADIUS,
+				-0.4,
+				1.2
+			)
+			if moved then
+				nextPos = sweptPos
+				cur.Rotation = Rotation.lookAt(chosenDir, Vector3.YAxis)
+			elseif inst.state == "PATROL" then
+				inst.waypointIndex = (inst.waypointIndex % #inst.waypoints) + 1
+			end
 		end
+		local stepY = math.clamp(dy, -moveSpeed * dt * 0.7, moveSpeed * dt * 0.7)
+		local safeY = MonsterNav.TryMoveVertical(cur, nextPos, stepY, SENTINEL_BODY_RADIUS)
+		inst.basePos = Vector3.new(nextPos.X, safeY, nextPos.Z)
 	end
 
 	local hoverBob = math.sin(elapsed * 2.6 + inst.phaseOffset) * 0.45
@@ -477,7 +537,7 @@ function SentinelAI.Init()
 	task.spawn(function()
 		local elapsed = 0
 		while true do
-			local dt = task.wait(0.05)
+			local dt = task.wait(0.033)
 			if dt <= 0 then
 				continue
 			end
@@ -497,6 +557,44 @@ function SentinelAI.Init()
 				local inst = instances[id]
 				if inst then
 					stepInstance(inst, elapsed, dt)
+				end
+			end
+
+			-- Notify each player when a Sentinel is actively chasing closely (drives HUD panic veins)
+			local chasedNow: { [Entity]: number } = {}
+			for _, id in instanceOrder do
+				local inst = instances[id]
+				if inst and inst.state == "CHASE" and inst.targetPlayer and inst.targetPlayer:IsAlive() then
+					local tp = inst.targetPlayer
+					local av = getPlayerAvatar(tp)
+					if av and av.Position then
+						local d = distance3(inst.basePos, av.Position)
+						if d <= CLOSE_CHASE_PANIC_RADIUS then
+							local prevD = chasedNow[tp]
+							if prevD == nil or d < prevD then
+								chasedNow[tp] = d
+							end
+						end
+					end
+				end
+			end
+
+			for _, p in Players.All() do
+				if p:IsAlive() then
+					local dist = chasedNow[p]
+					local isChased = (dist ~= nil) and (not respawningByPlayer[p])
+					if (lastChasedByPlayer[p] == true) ~= isChased then
+						lastChasedByPlayer[p] = isChased
+						Net.SendTo(p, TideConfig.Net.SentinelChase, {
+							chased = isChased,
+							dist = dist or 999,
+						})
+					end
+				end
+			end
+			for p in table.clone(lastChasedByPlayer) do
+				if not p:IsAlive() then
+					lastChasedByPlayer[p] = nil
 				end
 			end
 		end

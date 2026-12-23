@@ -175,13 +175,14 @@ struct VitreousCel : IMaterial, IOutline
         float ndl = saturate(dot(i.normal, i.sun.direction)) * i.sun.visibility;
         float level = ceil(ndl * bands) / bands;
         float rim = pow(1.0 - saturate(dot(i.normal, i.toCamera)), rimSharpness);
+        float rimMask = saturate(i.sun.visibility);
 
         Surface s = Surface(i);
         s.baseColor = albedo * lerp(shadeColor, float3(1.0, 1.0, 1.0), level);
         s.roughness = rough;
         s.metallic = metal;
         float3 baseEmit = (archetype < 3.5) ? (albedo * emissiveStrength) : extraEmit;
-        s.emission = rimColor * (rim * rimStrength) + baseEmit;
+        s.emission = rimColor * (rim * rimStrength * rimMask) + baseEmit;
         s.lit = true;
         return s;
     }

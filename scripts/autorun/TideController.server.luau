@@ -11,6 +11,10 @@ local SentinelAI = require("../systems/SentinelAI.server")
 local Tools = require("../systems/Tools.server")
 local Shop = require("../systems/Shop.server")
 local MatchFlow = require("../systems/MatchFlow.server")
+local DiverHelmet = require("../systems/DiverHelmet.server")
+local StageFlow = require("../systems/StageFlow.server")
+local Stage2Stalkers = require("../systems/Stage2Stalkers.server")
+local Stage2Cavern = require("../systems/Stage2Cavern.server")
 
 -- Configure M1 Overcast Coastal Twilight & Fog (calibrated EV100, zero whiteout)
 World.Sun = {
@@ -57,6 +61,25 @@ Beacons.Init()
 SentinelAI.Init()
 Tools.Init()
 Shop.Init()
+DiverHelmet.Init()
+StageFlow.BindCallbacks(
+	function(player: Entity)
+		Stage2Stalkers.OnPlayerEntered(player)
+		Stage2Cavern.OnPlayerEntered(player)
+	end,
+	function(player: Entity)
+		Stage2Cavern.OnPlayerLeft(player)
+	end,
+	function()
+		Stage2Cavern.Reset()
+	end,
+	function(player: Entity)
+		LootCarry.ForceDrop(player)
+	end
+)
+StageFlow.Init()
+Stage2Stalkers.Init()
+Stage2Cavern.Init()
 
 local waterEntity: Entity? = World.FindDescendant(TideConfig.WATER_ENTITY_NAME)
 if not waterEntity then
@@ -72,12 +95,119 @@ end
 
 local dockBellLight: Entity? = World.FindDescendant(TideConfig.DOCK_BELL_LIGHT_NAME)
 local dockBell: Entity? = World.FindDescendant(TideConfig.DOCK_BELL_NAME)
+local sirenRotor: Entity? = World.FindDescendant(TideConfig.DOCK_SIREN_ROTOR_NAME)
+local sirenDome: Entity? = World.FindDescendant(TideConfig.DOCK_SIREN_DOME_NAME)
+local sirenLens: Entity? = World.FindDescendant("DockSirenLens")
+local sirenSpot: Entity? = World.FindDescendant(TideConfig.DOCK_SIREN_SPOT_NAME)
+local sirenPoint: Entity? = World.FindDescendant(TideConfig.DOCK_SIREN_POINT_NAME)
+
+local sirenAngleDeg = 0.0
+local sirenPulseClock = 0.0
+local sirenWasActive = false
+local sirenCurrentPhase: TideConfig.TidePhaseId = "EBB"
+local sirenCurrentMatchState = "LOBBY"
+
+local SIREN_COLOR_RISING = Color.new(1.0, 0.08, 0.10)
+local SIREN_COLOR_SURGE = Color.new(1.0, 0.04, 0.07)
+local SIREN_DOME_IDLE = Color.new(0.42, 0.05, 0.06)
+local SIREN_DOME_ACTIVE = Color.new(1.0, 0.10, 0.12)
+local SIREN_SPOT_TILT = Rotation.fromEuler(Vector3.new(72, 0, 0))
+
+local function resolveSirenEntities()
+	if not sirenRotor or not sirenRotor:IsAlive() then
+		sirenRotor = World.FindDescendant(TideConfig.DOCK_SIREN_ROTOR_NAME)
+	end
+	if not sirenDome or not sirenDome:IsAlive() then
+		sirenDome = World.FindDescendant(TideConfig.DOCK_SIREN_DOME_NAME)
+	end
+	if not sirenLens or not sirenLens:IsAlive() then
+		sirenLens = World.FindDescendant("DockSirenLens")
+	end
+	if not sirenSpot or not sirenSpot:IsAlive() then
+		sirenSpot = World.FindDescendant(TideConfig.DOCK_SIREN_SPOT_NAME)
+	end
+	if not sirenPoint or not sirenPoint:IsAlive() then
+		sirenPoint = World.FindDescendant(TideConfig.DOCK_SIREN_POINT_NAME)
+	end
+end
+
+function Update(dt: number)
+	resolveSirenEntities()
+	local active = (sirenCurrentMatchState == "EXPEDITION")
+		and (sirenCurrentPhase == "RISING_TIDE" or sirenCurrentPhase == "GLASS_SURGE")
+
+	if active then
+		local isSurge = (sirenCurrentPhase == "GLASS_SURGE")
+		local rotSpeed = if isSurge then 380.0 else 200.0
+		sirenAngleDeg = (sirenAngleDeg + rotSpeed * dt) % 360.0
+		sirenPulseClock += dt
+
+		local yawRot = Rotation.fromEuler(Vector3.new(0, sirenAngleDeg, 0))
+		if sirenRotor and sirenRotor:IsAlive() then
+			sirenRotor.Rotation = yawRot
+		end
+		if sirenSpot and sirenSpot:IsAlive() then
+			sirenSpot.Rotation = yawRot * SIREN_SPOT_TILT
+		end
+
+		local pulseFreq = if isSurge then 14.0 else 7.5
+		local pulse = 0.70 + 0.30 * math.sin(sirenPulseClock * pulseFreq)
+		local col = if isSurge then SIREN_COLOR_SURGE else SIREN_COLOR_RISING
+		local spotInt = (if isSurge then 920.0 else 580.0) * pulse
+		local pointInt = (if isSurge then 440.0 else 260.0) * pulse
+
+		if sirenSpot and sirenSpot:IsAlive() then
+			sirenSpot.Light = {
+				LightColor = col,
+				Intensity = spotInt,
+				Range = if isSurge then 92 else 78,
+			}
+		end
+		if sirenPoint and sirenPoint:IsAlive() then
+			sirenPoint.Light = {
+				LightColor = col,
+				Intensity = pointInt,
+				Range = if isSurge then 48 else 38,
+			}
+		end
+
+		if not sirenWasActive then
+			sirenWasActive = true
+			if sirenDome and sirenDome:IsAlive() then
+				sirenDome.Material = "SirenRubyActive"
+				sirenDome.Color = SIREN_DOME_ACTIVE
+			end
+			if sirenLens and sirenLens:IsAlive() then
+				sirenLens.Material = "SirenBeaconCore"
+				sirenLens.Color = SIREN_DOME_ACTIVE
+			end
+			print(string.format("[GlassTide] DockFloodSiren ACTIVE (phase=%s, rotSpeed=%.0f deg/s)", sirenCurrentPhase, rotSpeed))
+		end
+	elseif sirenWasActive then
+		sirenWasActive = false
+		if sirenSpot and sirenSpot:IsAlive() then
+			sirenSpot.Light = { LightColor = SIREN_COLOR_RISING, Intensity = 0, Range = 75 }
+		end
+		if sirenPoint and sirenPoint:IsAlive() then
+			sirenPoint.Light = { LightColor = SIREN_COLOR_RISING, Intensity = 0, Range = 38 }
+		end
+		if sirenDome and sirenDome:IsAlive() then
+			sirenDome.Material = "SirenRubyIdle"
+			sirenDome.Color = SIREN_DOME_IDLE
+		end
+		if sirenLens and sirenLens:IsAlive() then
+			sirenLens.Material = "WeatheredBrassMoving"
+			sirenLens.Color = SIREN_DOME_IDLE
+		end
+		print(string.format("[GlassTide] DockFloodSiren IDLE (state=%s, phase=%s)", sirenCurrentMatchState, sirenCurrentPhase))
+	end
+end
 
 local cycleElapsed = 0
 local lastPhase: TideConfig.TidePhaseId? = nil
-local submergedSeconds: { [Entity]: number } = {}
+local waterRespawning: { [Entity]: boolean } = {}
+local waterSpawnProtectUntil: { [Entity]: number } = {}
 local broadcastAccum = 0
-local lastSubmergeWarning: { [Entity]: number } = {}
 
 local function broadcastAlert(text: string, kind: string)
 	Net.SendAll(TideConfig.Net.Alert, {
@@ -128,45 +258,66 @@ local function onPhaseChanged(newPhase: TideConfig.TidePhaseId)
 	end
 end
 
-local function checkSubmersion(phase: TideConfig.TidePhaseId, waterY: number, dt: number)
-	local hazardActive = (phase == "RISING_TIDE" or phase == "GLASS_SURGE")
-	if not hazardActive then
-		table.clear(submergedSeconds)
-		return
-	end
-
+-- v1.0.7 Instant-Kill Glass Tide Water (Overrides D5's 3s grace):
+-- The exact instant a player off the safe Dock touches the Glass Tide water surface,
+-- they are killed immediately, drop any carried relic cleanly in-world, and respawn on the Dock!
+local function checkWaterContact(waterY: number)
+	local now = os.clock()
 	for _, player in Players.All() do
 		local char = player.Avatar
 		if not player:IsAlive() or not char or not char:IsAlive() or not char.Position then
-			submergedSeconds[player] = nil
+			continue
+		end
+		if waterRespawning[player] or StageFlow.IsInStage2(player) then
+			continue
+		end
+		if now < (waterSpawnProtectUntil[player] or 0) then
 			continue
 		end
 
 		local pos = char.Position
-		if pos.Y < waterY then
-			local nextSub = (submergedSeconds[player] or 0) + dt
-			submergedSeconds[player] = nextSub
-			if nextSub <= dt and os.clock() - (lastSubmergeWarning[player] or -math.huge) > 5 then
-				lastSubmergeWarning[player] = os.clock()
-				Net.SendTo(player, TideConfig.Net.Alert, {
-					text = string.format("UNDERWATER — CLIMB WITHIN %ds", TideConfig.SUBMERGE_TIMEOUT_SECONDS),
-					kind = "danger",
-				})
+		-- Safe Keeper's Dock (Y >= 23.5) is always dry; anywhere below it, touching water kills instantly
+		local avatarBottomY = pos.Y - 3.0
+		if pos.Y < TideConfig.SAFE_DOCK_MIN_Y and avatarBottomY <= (waterY + TideConfig.WATER_KILL_SURFACE_MARGIN) then
+			waterRespawning[player] = true
+			local dropped = LootCarry.ForceDrop(player)
+			local respawnDelay = TideConfig.PLAYER_RESPAWN_DELAY
+			waterSpawnProtectUntil[player] = now + respawnDelay + TideConfig.SPAWN_PROTECT_SECONDS
+
+			if char.Locomotion ~= nil then
+				char.Locomotion = { WalkSpeed = 0 }
 			end
-			if nextSub >= TideConfig.SUBMERGE_TIMEOUT_SECONDS then
-				submergedSeconds[player] = 0
-				local dropped = LootCarry.ForceDrop(player)
-				char:MoveTo(TideConfig.DOCK_SPAWN_POS)
-				print(string.format("[GlassTide] Submerged: %s swept back to dock (dropped=%s)", player.Name, tostring(dropped)))
-				Net.SendTo(player, TideConfig.Net.Alert, {
-					text = if dropped
-						then "SWEPT BACK TO THE DOCK — RELIC DROPPED"
-						else "SWEPT BACK TO THE DOCK",
-					kind = "danger",
-				})
-			end
-		else
-			submergedSeconds[player] = 0
+
+			print(string.format(
+				"[GlassTide] INSTANT WATER KILL: %s touched water (feetY=%.2f <= waterY=%.2f, dropped=%s)",
+				player.Name,
+				avatarBottomY,
+				waterY,
+				tostring(dropped)
+			))
+			Net.SendTo(player, TideConfig.Net.PlayerDeath, {
+				reason = "water",
+				duration = respawnDelay,
+			})
+			Net.SendTo(player, TideConfig.Net.Alert, {
+				text = if dropped
+					then "CONSUMED BY THE GLASS TIDE — RELIC DROPPED"
+					else "CONSUMED BY THE GLASS TIDE",
+				kind = "danger",
+			})
+
+			task.spawn(function()
+				task.wait(respawnDelay)
+				waterRespawning[player] = nil
+				local liveAv = player.Avatar
+				if player:IsAlive() and liveAv and liveAv:IsAlive() then
+					liveAv:MoveTo(TideConfig.DOCK_SPAWN_POS)
+					if liveAv.Locomotion ~= nil then
+						liveAv.Locomotion = { WalkSpeed = 16 }
+					end
+					print(string.format("[GlassTide] Respawned %s on Keeper's Dock after water kill", player.Name))
+				end
+			end)
 		end
 	end
 end
@@ -191,6 +342,9 @@ end
 
 local function returnAllPlayersToDock()
 	for _, player in Players.All() do
+		if StageFlow.IsInStage2(player) then
+			continue
+		end
 		local av = player.Avatar
 		if player:IsAlive() and av and av:IsAlive() and av.Position then
 			if av.Position.Y < TideConfig.SAFE_DOCK_MIN_Y or av.Position.Z > 22 then
@@ -205,13 +359,15 @@ MatchFlow.BindCallbacks(
 	function(modifierId: TideConfig.ModifierId)
 		local modDef = TideConfig.GetModifier(modifierId)
 		SentinelAI.SetChaseSpeedMultiplier(modDef.sentinelChaseMult)
+		SentinelAI.ClearAllStuns()
 		cycleElapsed = 0
 		lastPhase = nil
-		table.clear(submergedSeconds)
+		table.clear(waterRespawning)
 	end,
 	function()
 		LootCarry.RespawnAllRelics()
 		Beacons.ResetAllBeacons()
+		SentinelAI.ClearAllStuns()
 		cycleElapsed = 0
 		lastPhase = nil
 	end,
@@ -238,13 +394,14 @@ task.spawn(function()
 		local phase: TideConfig.TidePhaseId = "EBB"
 		local label = "EBB"
 		local surfaceY = TideConfig.WATER_EBB_START_Y
-		local phaseRemaining = duration * 0.25
+		local phaseRemaining = duration * 0.12
 
 		if matchState == "EXPEDITION" then
 			cycleElapsed += dt
 			if cycleElapsed >= duration then
 				-- Cycle completed: drop any carried relics, return players safely to dock, show 6s Report
 				LootCarry.ForceDropAll()
+				SentinelAI.ClearAllStuns()
 				returnAllPlayersToDock()
 				MatchFlow.EnterReport()
 				surfaceY = TideConfig.WATER_SURGE_PEAK_Y
@@ -258,7 +415,7 @@ task.spawn(function()
 					lastPhase = phase
 					broadcastAccum = 1
 				end
-				checkSubmersion(phase, surfaceY, dt)
+				checkWaterContact(surfaceY)
 			end
 		elseif matchState == "REPORT" then
 			surfaceY = TideConfig.WATER_SURGE_PEAK_Y
@@ -270,8 +427,11 @@ task.spawn(function()
 			surfaceY = TideConfig.WATER_EBB_START_Y
 			phase = "EBB"
 			label = "STANDBY"
-			phaseRemaining = duration * 0.25
+			phaseRemaining = duration * 0.12
 		end
+
+		sirenCurrentPhase = phase
+		sirenCurrentMatchState = matchState
 
 		local w = waterEntity
 		if not w or not w:IsAlive() then

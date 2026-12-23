@@ -27,6 +27,8 @@ export type PlayerProfile = {
 	BeaconsLit: number,
 	RunsCompleted: number,
 	BestHaul: number,
+	MaxUnlockedStage: number,
+	ResetV131Applied: boolean,
 	RelicsDiscovered: RelicsDiscovered,
 	Upgrades: UpgradeLevels,
 }
@@ -45,6 +47,8 @@ local function defaultProfile(): PlayerProfile
 		BeaconsLit = 0,
 		RunsCompleted = 0,
 		BestHaul = 0,
+		MaxUnlockedStage = 1,
+		ResetV131Applied = true,
 		RelicsDiscovered = {
 			QuartzCore = false,
 			BrassAstrolabe = false,
@@ -84,6 +88,8 @@ local function sanitizeProfile(raw: any): PlayerProfile
 	prof.BeaconsLit = sanitizeNumber(raw.BeaconsLit, 0)
 	prof.RunsCompleted = sanitizeNumber(raw.RunsCompleted, 0)
 	prof.BestHaul = sanitizeNumber(raw.BestHaul, 0)
+	prof.MaxUnlockedStage = sanitizeNumber(raw.MaxUnlockedStage, 1)
+	prof.ResetV131Applied = raw.ResetV131Applied == true
 	if type(raw.RelicsDiscovered) == "table" then
 		prof.RelicsDiscovered.QuartzCore = raw.RelicsDiscovered.QuartzCore == true
 		prof.RelicsDiscovered.BrassAstrolabe = raw.RelicsDiscovered.BrassAstrolabe == true
@@ -142,6 +148,7 @@ function PlayerData.Sync(player: Entity)
 		grapple = prof.Upgrades.Grapple,
 		pulse = prof.Upgrades.Pulse,
 		lantern = prof.Upgrades.Lantern,
+		maxUnlockedStage = prof.MaxUnlockedStage,
 	})
 end
 
@@ -162,6 +169,8 @@ function PlayerData.Save(player: Entity): boolean
 			BeaconsLit = prof.BeaconsLit,
 			RunsCompleted = prof.RunsCompleted,
 			BestHaul = prof.BestHaul,
+			MaxUnlockedStage = prof.MaxUnlockedStage,
+			ResetV131Applied = prof.ResetV131Applied,
 			RelicsDiscovered = {
 				QuartzCore = prof.RelicsDiscovered.QuartzCore,
 				BrassAstrolabe = prof.RelicsDiscovered.BrassAstrolabe,
@@ -204,19 +213,28 @@ function PlayerData.Load(player: Entity): PlayerProfile
 		if ok then
 			if raw ~= nil then
 				prof = sanitizeProfile(raw)
-				print(string.format(
-					"[GlassTide] PlayerData loaded %s: shards=%d extractions=%d runs=%d best=%d beacons=%d (H=%d G=%d P=%d L=%d)",
-					player.Name,
-					prof.GlassShards,
-					prof.TotalExtractions,
-					prof.RunsCompleted,
-					prof.BestHaul,
-					prof.BeaconsLit,
-					prof.Upgrades.Harness,
-					prof.Upgrades.Grapple,
-					prof.Upgrades.Pulse,
-					prof.Upgrades.Lantern
-				))
+				-- One-time clean test save reset for v1.3.1 (gated by ResetV131Applied so future real saves persist!)
+				if not prof.ResetV131Applied then
+					prof = defaultProfile()
+					profiles[player] = prof
+					PlayerData.Save(player)
+					print(string.format("[GlassTide] TEST_RESET_v131 applied for %s -> fresh Stage 1 profile (shards=0, maxUnlockedStage=1)", player.Name))
+				else
+					print(string.format(
+						"[GlassTide] PlayerData loaded %s: shards=%d extractions=%d runs=%d best=%d beacons=%d maxStage=%d (H=%d G=%d P=%d L=%d)",
+						player.Name,
+						prof.GlassShards,
+						prof.TotalExtractions,
+						prof.RunsCompleted,
+						prof.BestHaul,
+						prof.BeaconsLit,
+						prof.MaxUnlockedStage,
+						prof.Upgrades.Harness,
+						prof.Upgrades.Grapple,
+						prof.Upgrades.Pulse,
+						prof.Upgrades.Lantern
+					))
+				end
 			elseif err ~= nil then
 				print(string.format("[GlassTide] PlayerData Get notice for %s: %s (using defaults)", player.Name, tostring(err)))
 			else
@@ -245,6 +263,22 @@ end
 
 function PlayerData.GetShards(player: Entity): number
 	return PlayerData.GetProfile(player).GlassShards
+end
+
+function PlayerData.GetMaxUnlockedStage(player: Entity): number
+	return PlayerData.GetProfile(player).MaxUnlockedStage
+end
+
+function PlayerData.UnlockStage(player: Entity, stageNum: number): number
+	local prof = PlayerData.GetProfile(player)
+	local target = math.max(1, math.floor(stageNum))
+	if target > prof.MaxUnlockedStage then
+		prof.MaxUnlockedStage = target
+		PlayerData.Sync(player)
+		PlayerData.Save(player)
+		print(string.format("[GlassTide] PlayerData UNLOCKED Stage %d for %s (saved to CloudStore)", target, player.Name))
+	end
+	return prof.MaxUnlockedStage
 end
 
 function PlayerData.GetUpgradeLevel(player: Entity, upgradeId: string): number
